@@ -222,6 +222,13 @@
     }
 
     unlock() {
+      // iOS 17+: hint playback audio session so Web Audio plays reliably
+      try {
+        if (navigator.audioSession && navigator.audioSession.type !== 'playback') {
+          navigator.audioSession.type = 'playback';
+        }
+      } catch (_) {}
+
       if (!this.ctx) {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) return;
@@ -229,29 +236,42 @@
         this.masterGain = this.ctx.createGain();
         this.bgmGain = this.ctx.createGain();
         this.sfxGain = this.ctx.createGain();
-        this.masterGain.gain.value = 0.85;
-        this.bgmGain.gain.value = 0.2;
-        this.sfxGain.gain.value = 0.85;
+        this.masterGain.gain.value = this.muted ? 0 : 0.95;
+        this.bgmGain.gain.value = this.bgmMuted ? 0 : 0.36;
+        this.sfxGain.gain.value = 0.95;
         this.bgmGain.connect(this.masterGain);
         this.sfxGain.connect(this.masterGain);
         this.masterGain.connect(this.ctx.destination);
       }
-      if (this.ctx.state === 'suspended') {
+
+      if (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted') {
         this.ctx.resume().catch(() => {});
+      }
+
+      // Play a 1-sample silent buffer to firmly unlock iOS Safari Web Audio
+      if (!this._iosUnlocked) {
+        try {
+          const buf = this.ctx.createBuffer(1, 1, 22050);
+          const src = this.ctx.createBufferSource();
+          src.buffer = buf;
+          src.connect(this.ctx.destination);
+          src.start(0);
+          this._iosUnlocked = true;
+        } catch (_) {}
       }
     }
 
     setMuted(m) {
       this.muted = m;
       if (this.masterGain && this.ctx) {
-        this.masterGain.gain.setTargetAtTime(m ? 0 : 0.85, this.ctx.currentTime, 0.03);
+        this.masterGain.gain.setTargetAtTime(m ? 0 : 0.95, this.ctx.currentTime, 0.03);
       }
     }
 
     setBgmMuted(m) {
       this.bgmMuted = m;
       if (this.bgmGain && this.ctx) {
-        this.bgmGain.gain.setTargetAtTime(m ? 0 : 0.2, this.ctx.currentTime, 0.04);
+        this.bgmGain.gain.setTargetAtTime(m ? 0 : 0.36, this.ctx.currentTime, 0.04);
       }
     }
 
@@ -363,9 +383,7 @@
           this._noise(s.d * 0.9, 950, 120, now, s.g * 0.9, out);
           break;
         case 'boom':
-          this._osc('sine', s.p1, s.p2, now, s.d, s.g, out);
-          this._osc('triangle', s.p1 * 1.6, s.p2, now, s.d * 0.7, s.g * 0.6, out);
-          this._noise(s.d, s.nf || 600, 70, now, s.g * 1.15, out);
+          this._realExplosion(now, s.d, s.g, s.nf || 600, s.p1, s.p2, out);
           break;
         case 'noise':
           this._noise(s.d, s.p1, s.p2, now, s.g, out);
@@ -478,6 +496,120 @@
       osc.stop(start + dur + 0.01);
     }
 
+    _makeDistortion(amount = 28) {
+      const k = amount;
+      const samples = 256;
+      const curve = new Float32Array(samples);
+      for (let i = 0; i < samples; i++) {
+        const x = (i * 2) / samples - 1;
+        curve[i] = ((3 + k) * x * 20 * (Math.PI / 180)) / (Math.PI + k * Math.abs(x));
+      }
+      return curve;
+    }
+
+    _realExplosion(start, dur, vol, cutFreq, p1, p2, dest) {
+      const sr = this.ctx.sampleRate;
+      const isHeavy = dur >= 0.45;
+      const tailDur = Math.max(0.42, dur * 1.45);
+
+      // Master bus with gentle soft-clip saturation for movie-like punch
+      const shaper = this.ctx.createWaveShaper();
+      shaper.curve = this._makeDistortion(isHeavy ? 42 : 24);
+      shaper.oversample = '2x';
+      const bus = this.ctx.createGain();
+      bus.gain.setValueAtTime(1.0, start);
+      bus.connect(shaper);
+      shaper.connect(dest);
+
+      // 1. Sharp impact crack (high-mid transient, cuts through iPhone speakers!)
+      const crackLen = Math.floor(sr * 0.085);
+      const crackBuf = this.ctx.createBuffer(1, crackLen, sr);
+      const cd = crackBuf.getChannelData(0);
+      for (let i = 0; i < crackLen; i++) {
+        cd[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / crackLen, 2.6);
+      }
+      const crackSrc = this.ctx.createBufferSource();
+      crackSrc.buffer = crackBuf;
+      const crackFilt = this.ctx.createBiquadFilter();
+      crackFilt.type = 'bandpass';
+      crackFilt.frequency.setValueAtTime(isHeavy ? 1450 : 1850, start);
+      crackFilt.Q.value = 0.85;
+      const crackGain = this.ctx.createGain();
+      crackGain.gain.setValueAtTime(vol * 1.55, start);
+      crackGain.gain.exponentialRampToValueAtTime(0.001, start + 0.085);
+      crackSrc.connect(crackFilt);
+      crackFilt.connect(crackGain);
+      crackGain.connect(bus);
+      crackSrc.start(start);
+
+      // 2. Deep sub-bass body thump (chest punch)
+      const sub = this.ctx.createOscillator();
+      const subGain = this.ctx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(Math.max(85, p1), start);
+      sub.frequency.exponentialRampToValueAtTime(Math.max(20, p2 * 0.8), start + dur * 0.65);
+      subGain.gain.setValueAtTime(vol * 1.25, start);
+      subGain.gain.exponentialRampToValueAtTime(0.001, start + dur * 0.78);
+      sub.connect(subGain);
+      subGain.connect(bus);
+      sub.start(start);
+      sub.stop(start + dur * 0.82);
+
+      // 3. Layered brown/pink roaring noise tail
+      const roarLen = Math.floor(sr * tailDur);
+      const roarBuf = this.ctx.createBuffer(1, roarLen, sr);
+      const rd = roarBuf.getChannelData(0);
+      let lastOut = 0;
+      for (let i = 0; i < roarLen; i++) {
+        const white = Math.random() * 2 - 1;
+        // Blend brown rumble + white crackle
+        lastOut = (lastOut + 0.06 * white) / 1.06;
+        const env = Math.pow(1 - i / roarLen, 1.55);
+        rd[i] = (lastOut * 2.9 + white * 0.48) * env;
+      }
+      const roarSrc = this.ctx.createBufferSource();
+      roarSrc.buffer = roarBuf;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(Math.max(950, cutFreq * 2.4), start);
+      lp.frequency.exponentialRampToValueAtTime(160, start + tailDur * 0.65);
+      lp.frequency.exponentialRampToValueAtTime(65, start + tailDur);
+      lp.Q.value = 1.6;
+      const roarGain = this.ctx.createGain();
+      roarGain.gain.setValueAtTime(vol * 1.4, start);
+      roarGain.gain.exponentialRampToValueAtTime(0.001, start + tailDur);
+      roarSrc.connect(lp);
+      lp.connect(roarGain);
+      roarGain.connect(bus);
+      roarSrc.start(start);
+
+      // 4. Secondary debris / rock crackle pops
+      const pops = isHeavy ? 6 : 3;
+      for (let i = 0; i < pops; i++) {
+        const t = start + 0.08 + Math.random() * (tailDur * 0.55);
+        const pd = 0.04 + Math.random() * 0.05;
+        this._noise(pd, 900 + Math.random() * 1400, 180, t, vol * (0.28 + Math.random() * 0.25), dest);
+      }
+
+      // 5. Distant low rumble aftershock for big/mega explosions
+      if (isHeavy) {
+        const aft = this.ctx.createBufferSource();
+        aft.buffer = roarBuf;
+        const alp = this.ctx.createBiquadFilter();
+        alp.type = 'lowpass';
+        alp.frequency.setValueAtTime(220, start + 0.14);
+        alp.frequency.exponentialRampToValueAtTime(55, start + tailDur + 0.25);
+        const ag = this.ctx.createGain();
+        ag.gain.setValueAtTime(0.001, start);
+        ag.gain.setValueAtTime(vol * 0.9, start + 0.14);
+        ag.gain.exponentialRampToValueAtTime(0.001, start + tailDur + 0.25);
+        aft.connect(alp);
+        alp.connect(ag);
+        ag.connect(dest);
+        aft.start(start + 0.12);
+      }
+    }
+
     _noise(dur, fStart, fEnd, start, vol, dest) {
       const len = Math.max(1, Math.floor(this.ctx.sampleRate * dur));
       const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
@@ -501,8 +633,23 @@
     }
   }
 
+  const engine = new AudioEngine();
+
+  // Eagerly unlock Web Audio on the very first user gesture (essential for iPhone Safari)
+  const unlockOnce = () => {
+    engine.unlock();
+    if (engine.ctx && engine.ctx.state === 'running') {
+      ['touchstart', 'touchend', 'pointerdown', 'click'].forEach((ev) => {
+        document.removeEventListener(ev, unlockOnce, true);
+      });
+    }
+  };
+  ['touchstart', 'touchend', 'pointerdown', 'click'].forEach((ev) => {
+    document.addEventListener(ev, unlockOnce, { capture: true, passive: true });
+  });
+
   window.PotrisAudio = {
-    engine: new AudioEngine(),
+    engine,
     BGM_TRACKS,
     SFX_CATALOG
   };

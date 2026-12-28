@@ -2447,6 +2447,26 @@
     menuOverlay.classList.remove('hidden');
   });
 
+  // Cache clear & force reload (handy for iPhone Safari / Home Screen app)
+  async function clearCacheAndReload() {
+    try {
+      audio.play('ui_click');
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+    } catch (_) {}
+    const url = new URL(window.location.href);
+    url.searchParams.set('v', String(Date.now()));
+    window.location.replace(url.toString());
+  }
+  document.getElementById('btn-clear-cache').addEventListener('click', clearCacheAndReload);
+  document.getElementById('btn-refresh-hud').addEventListener('click', clearCacheAndReload);
+
   window.addEventListener('keydown', (e) => {
     if (state.phase !== 'aim') return;
     const active = state.tanks[state.turn];

@@ -922,22 +922,36 @@
       });
     }
 
-    // 5. Flying terrain debris chunks matching the stage palette
+    // 5. Flying realistic jagged terrain debris chunks (increased count + mixed sizes + embers)
     const st = STAGES[state.stageIndex];
-    const debrisCount = isMega ? 26 : isBig ? 18 : 11;
+    const debrisCount = isMega ? 72 : isBig ? 46 : 28;
     for (let i = 0; i < debrisCount; i++) {
-      const a = -Math.PI * (0.1 + Math.random() * 0.8);
-      const spd = 120 + Math.random() * 290;
+      const a = -Math.PI * (0.04 + Math.random() * 0.92);
+      const isLarge = i < debrisCount * 0.28;
+      const isEmber = !isLarge && Math.random() < 0.16;
+      const spd = isLarge ? (130 + Math.random() * 290) : (160 + Math.random() * 420);
+      const rad = isLarge ? (6 + Math.random() * 9) : (2.5 + Math.random() * 4.5);
+      const sides = 5 + Math.floor(Math.random() * 2);
+      const pts = [];
+      for (let v = 0; v < sides; v++) {
+        const va = (v / sides) * Math.PI * 2;
+        const vr = rad * (0.62 + Math.random() * 0.55);
+        pts.push({ x: Math.cos(va) * vr, y: Math.sin(va) * vr });
+      }
       state.debris.push({
-        x, y,
+        x: x + (Math.random() - 0.5) * (w.radius * 0.45),
+        y: y + (Math.random() - 0.5) * (w.radius * 0.25),
         vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd - 60,
+        vy: Math.sin(a) * spd - (50 + Math.random() * 90),
         rot: Math.random() * Math.PI * 2,
-        vrot: (Math.random() - 0.5) * 14,
-        w: 5 + Math.random() * 8,
-        h: 4 + Math.random() * 6,
-        color: st.debrisColors[i % st.debrisColors.length],
-        life: 1.2 + Math.random() * 0.7
+        vrot: (Math.random() - 0.5) * 18,
+        pts,
+        isLarge,
+        isEmber,
+        bounces: isLarge ? 2 : 1,
+        color: isEmber ? (Math.random() < 0.5 ? '#ff9f1c' : '#ff4d4d') : st.debrisColors[i % st.debrisColors.length],
+        life: isLarge ? (1.9 + Math.random() * 0.9) : (1.1 + Math.random() * 0.7),
+        maxLife: 2.6
       });
     }
 
@@ -1069,19 +1083,37 @@
         if (err < bestErr) { bestErr = err; bestAngle = ang; bestPower = pwr; }
       }
     }
-    for (let ang = bestAngle - 5; ang <= bestAngle + 5; ang += 2) {
-      for (let pwr = Math.max(15, bestPower - 6); pwr <= Math.min(100, bestPower + 6); pwr += 2) {
-        const err = simulateShotDistance(shooter, target, ang, pwr, w);
-        if (err < bestErr) { bestErr = err; bestAngle = ang; bestPower = pwr; }
+    // Fine-tune search only for normal/hard (keeps Easy genuinely beginner-friendly!)
+    if (settings.diff !== 'easy') {
+      for (let ang = bestAngle - 5; ang <= bestAngle + 5; ang += 2) {
+        for (let pwr = Math.max(15, bestPower - 6); pwr <= Math.min(100, bestPower + 6); pwr += 2) {
+          const err = simulateShotDistance(shooter, target, ang, pwr, w);
+          if (err < bestErr) { bestErr = err; bestAngle = ang; bestPower = pwr; }
+        }
       }
     }
 
-    const spread = settings.diff === 'easy' ? { a: 8, p: 13 } : settings.diff === 'normal' ? { a: 3.5, p: 6 } : { a: 1.2, p: 2.2 };
+    const spread = settings.diff === 'easy'
+      ? { a: 15, p: 24 }
+      : settings.diff === 'normal'
+        ? { a: 7.5, p: 12 }
+        : { a: 2.8, p: 4.5 };
+
+    // On Easy, avoid exact dead-center hits by pushing error away slightly from 0
+    const jitter = (range) => {
+      const r = Math.random() * 2 - 1;
+      if (settings.diff === 'easy') {
+        const sign = r < 0 ? -1 : 1;
+        return sign * (0.35 + Math.abs(r) * 0.65) * range;
+      }
+      return r * range;
+    };
+
     return {
       facing,
       weapon: weaponIdx,
-      angle: Math.max(10, Math.min(85, Math.round(bestAngle + (Math.random() * 2 - 1) * spread.a))),
-      power: Math.max(18, Math.min(100, Math.round(bestPower + (Math.random() * 2 - 1) * spread.p)))
+      angle: Math.max(10, Math.min(85, Math.round(bestAngle + jitter(spread.a)))),
+      power: Math.max(18, Math.min(100, Math.round(bestPower + jitter(spread.p))))
     };
   }
 
@@ -1464,15 +1496,43 @@
       s.size += dt * 14;
     }
 
-    // Terrain debris chunks
+    // Realistic terrain debris chunks with terrain bounce & smoke trail
     for (let i = state.debris.length - 1; i >= 0; i--) {
       const d = state.debris[i];
       d.life -= dt;
       if (d.life <= 0) { state.debris.splice(i, 1); continue; }
-      d.vy += GRAVITY * 0.9 * dt;
+      d.vy += GRAVITY * (d.isLarge ? 0.95 : 0.82) * dt;
+      d.vx += state.wind * 2.2 * dt;
       d.x += d.vx * dt;
       d.y += d.vy * dt;
       d.rot += d.vrot * dt;
+
+      // Subtle trailing dust/smoke behind large flying chunks
+      if (d.isLarge && Math.random() < 0.25) {
+        state.smoke.push({
+          x: d.x, y: d.y,
+          vx: (Math.random() - 0.5) * 10, vy: -8,
+          size: 3.5 + Math.random() * 3,
+          life: 0.35, maxLife: 0.35,
+          color: 'rgba(130,120,115,0.42)'
+        });
+      }
+
+      // Bounce off solid terrain instead of passing right through!
+      if (d.bounces > 0 && d.vy > 40 && isSolid(d.x, d.y + 3)) {
+        d.bounces--;
+        d.y -= 4;
+        d.vy = -d.vy * (0.34 + Math.random() * 0.16);
+        d.vx *= 0.62;
+        d.vrot *= 0.65;
+        state.smoke.push({
+          x: d.x, y: d.y,
+          vx: (Math.random() - 0.5) * 24, vy: -18,
+          size: d.isLarge ? 7 : 4,
+          life: 0.3, maxLife: 0.3,
+          color: 'rgba(180,170,155,0.45)'
+        });
+      }
     }
 
     // RO-style damage popups
@@ -2160,15 +2220,36 @@
     }
     ctx.globalAlpha = 1;
 
-    // Terrain debris chunks
+    // Realistic jagged polygonal debris chunks
     for (const d of state.debris) {
+      const a = Math.max(0, Math.min(1, d.life / 0.45));
       ctx.save();
+      ctx.globalAlpha = a;
       ctx.translate(d.x, d.y);
       ctx.rotate(d.rot);
       ctx.fillStyle = d.color;
-      ctx.fillRect(-d.w / 2, -d.h / 2, d.w, d.h);
+      ctx.beginPath();
+      ctx.moveTo(d.pts[0].x, d.pts[0].y);
+      for (let k = 1; k < d.pts.length; k++) {
+        ctx.lineTo(d.pts[k].x, d.pts[k].y);
+      }
+      ctx.closePath();
+      ctx.fill();
+      if (!d.isEmber) {
+        ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+        ctx.lineWidth = d.isLarge ? 1.5 : 0.9;
+        ctx.stroke();
+        // Top bevel highlight for 3D rock feel
+        ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        ctx.moveTo(d.pts[0].x, d.pts[0].y);
+        ctx.lineTo(d.pts[1].x, d.pts[1].y);
+        ctx.stroke();
+      }
       ctx.restore();
     }
+    ctx.globalAlpha = 1;
 
     // Additive explosion particles & shockwaves
     ctx.save();
@@ -2352,22 +2433,33 @@
       audio.play('ui_click');
     });
 
-    // BGM & SE volume sliders (persisted via localStorage)
+    // BGM & SE volume sliders (persisted via localStorage & synced between menu and sound modal)
     const bgmSlider = document.getElementById('bgm-vol-slider');
     const bgmText = document.getElementById('bgm-vol-text');
+    const menuBgmSlider = document.getElementById('menu-bgm-vol-slider');
+    const menuBgmText = document.getElementById('menu-bgm-vol-text');
     const sfxSlider = document.getElementById('sfx-vol-slider');
     const sfxText = document.getElementById('sfx-vol-text');
 
-    bgmSlider.value = Math.round(audio.bgmVolume * 100);
-    bgmText.textContent = `${bgmSlider.value}%`;
+    const syncBgmVolUI = (pct) => {
+      if (bgmSlider) bgmSlider.value = pct;
+      if (bgmText) bgmText.textContent = `${pct}%`;
+      if (menuBgmSlider) menuBgmSlider.value = pct;
+      if (menuBgmText) menuBgmText.textContent = `${pct}%`;
+    };
+    const initBgmPct = Math.round(audio.bgmVolume * 100);
+    syncBgmVolUI(initBgmPct);
     sfxSlider.value = Math.round(audio.sfxVolume * 100);
     sfxText.textContent = `${sfxSlider.value}%`;
 
-    bgmSlider.addEventListener('input', () => {
-      const pct = Number(bgmSlider.value);
-      bgmText.textContent = `${pct}%`;
+    const onBgmInput = (el) => () => {
+      const pct = Number(el.value);
+      syncBgmVolUI(pct);
       audio.setBgmVolume(pct / 100);
-    });
+    };
+    bgmSlider.addEventListener('input', onBgmInput(bgmSlider));
+    if (menuBgmSlider) menuBgmSlider.addEventListener('input', onBgmInput(menuBgmSlider));
+
     sfxSlider.addEventListener('input', () => {
       const pct = Number(sfxSlider.value);
       sfxText.textContent = `${pct}%`;
@@ -2583,24 +2675,27 @@
   });
 
   document.addEventListener('touchmove', (e) => {
-    if (!e.target.closest('.overlay')) e.preventDefault();
+    // Only prevent bounce-scroll on the game stage itself (never break sliders/overlays)
+    if (e.target.closest('#stage')) e.preventDefault();
   }, { passive: false });
 
-  // Prevent iOS Safari double-tap zoom & stuck pinch-zoom
-  let lastTouchEnd = 0;
-  document.addEventListener('touchend', (e) => {
-    if (e.target.closest('.overlay')) return;
-    const now = Date.now();
-    if (now - lastTouchEnd <= 320) {
-      e.preventDefault();
-    }
-    lastTouchEnd = now;
-  }, { passive: false });
+  // Global safety net: clear stuck hold/drag/charge states on rapid multi-touch
+  const resetStuckInputs = () => {
+    state.input.left = false;
+    state.input.right = false;
+    state.input.angUp = false;
+    state.input.angDown = false;
+    state.drag.active = false;
+    state.drag.id = null;
+    document.querySelectorAll('.ctrl-btn.pressed').forEach((b) => b.classList.remove('pressed'));
+  };
+  window.addEventListener('pointercancel', resetStuckInputs);
+  window.addEventListener('blur', resetStuckInputs);
 
+  // Prevent iOS pinch-zoom & dblclick zoom WITHOUT blocking touchend/click events!
   document.addEventListener('dblclick', (e) => {
     if (!e.target.closest('.overlay')) e.preventDefault();
   }, { passive: false });
-
   document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
   document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
 })();

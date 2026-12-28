@@ -10,6 +10,7 @@
   const MIN_POWER_SPEED = 140;
   const MAX_CLIMB = 10;
   const MOVE_SPEED = 96;
+  const TURN_TIME_LIMIT = 10;
 
   const { engine: audio, BGM_TRACKS, SFX_CATALOG } = window.PotrisAudio;
 
@@ -255,6 +256,8 @@
     pendingShots: [],
     pendingMeteors: [],
     lockOn: { active: false, x: 0, y: 0, timer: 0 },
+    turnTimer: TURN_TIME_LIMIT,
+    phaseWatchdog: 0,
     shotCooldown: 0,
     impactHold: { active: false, timer: 0, x: WORLD_W / 2, y: WORLD_H / 2, radius: 50 },
     screenFlash: 0,
@@ -673,6 +676,8 @@
     resizeCanvas();
 
     state.phase = 'aim';
+    state.turnTimer = TURN_TIME_LIMIT;
+    state.phaseWatchdog = 0;
     updateHUD();
     showToast(`${STAGES[state.stageIndex].name} — P1のターン`, 2.0);
   }
@@ -708,6 +713,13 @@
 
     state.charging = false;
     fireBtn.classList.remove('charging');
+    state.turnTimer = TURN_TIME_LIMIT;
+    state.phaseWatchdog = 0;
+    state.projectiles = [];
+    state.pendingShots = [];
+    state.pendingMeteors = [];
+    state.impactHold.active = false;
+    state.lockOn.active = false;
 
     if (active.isAI) {
       state.phase = 'ai_wait';
@@ -727,6 +739,13 @@
     state.phase = 'gameover';
     state.charging = false;
     fireBtn.classList.remove('charging');
+    state.turnTimer = TURN_TIME_LIMIT;
+    state.phaseWatchdog = 0;
+    state.projectiles = [];
+    state.pendingShots = [];
+    state.pendingMeteors = [];
+    state.impactHold.active = false;
+    state.lockOn.active = false;
     const p1 = state.tanks[0];
     const p2 = state.tanks[1];
     const title = document.getElementById('result-title');
@@ -780,40 +799,40 @@
     const speed = (MIN_POWER_SPEED + (tank.power / 100) * (MAX_POWER_SPEED - MIN_POWER_SPEED)) * w.speedMult;
 
     if (w.mode === 'vertical9') {
-      // HQ-9 / Splatoon 3 Tenta Missiles: 9 missiles launch vertically, lock onto enemy, then rain down!
+      // Natural continuous HQ-9 / Splatoon 3 Tenta Missiles:
+      // All 9 missiles launch upward from the rack, smoothly arc through the sky, and dive onto the locked-on target!
       const target = state.tanks.find((t) => t.id !== tank.id && t.alive) || tank;
       const aimX = Math.max(110, Math.min(WORLD_W - 110, target.x));
-      state.lockOn = { active: true, x: aimX, y: target.y - 16 * target.scale, timer: 2.3 };
+      const aimY = target.y - 12 * target.scale;
+      state.lockOn = { active: true, x: aimX, y: aimY, timer: 3.1 };
       audio.play('ui_lockon');
       audio.play('multi9_launch');
       showToast(`${tank.name}: マルチミサイル9発 ロックオン!!`, 1.7);
 
-      // Launch 9 vertical tubes sequentially (fast!)
+      const expPool = ['exp_small', 'exp_medium', 'exp_big', 'exp_shockwave', 'exp_medium', 'exp_big', 'exp_small', 'exp_big', 'exp_mega'];
       for (let i = 0; i < 9; i++) {
         const slot = i - 4;
-        state.pendingShots.push({
-          delay: i * 0.08,
-          ownerId: tank.id,
-          weapon: w,
-          speed: 740 + Math.random() * 80,
-          verticalSlot: slot
-        });
-        // Schedule rain-down onto lock-on zone after soaring skyward (escalating explosion sounds!)
-        const dropX = Math.max(60, Math.min(WORLD_W - 60, aimX + slot * 30 + (Math.random() - 0.5) * 44));
-        const expPool = ['exp_small', 'exp_medium', 'exp_big', 'exp_shockwave', 'exp_medium', 'exp_big', 'exp_small', 'exp_big', 'exp_mega'];
         const isLast = i === 8;
-        state.pendingMeteors.push({
-          delay: 0.95 + i * 0.14,
+        const dropX = Math.max(60, Math.min(WORLD_W - 60, aimX + slot * 26 + (Math.random() - 0.5) * 32));
+        const missileW = {
+          ...w,
+          radius: isLast ? 48 : w.radius,
+          splash: isLast ? 76 : w.splash,
+          sfxExp: expPool[i],
+          sfxRate: isLast ? 0.94 : (0.86 + Math.random() * 0.30),
+          sfxGain: isLast ? 1.15 : (0.82 + i * 0.03)
+        };
+        state.pendingShots.push({
+          delay: i * 0.085,
           ownerId: tank.id,
-          targetX: dropX,
-          isMissile: true,
-          weapon: {
-            ...w,
-            radius: isLast ? 48 : w.radius,
-            splash: isLast ? 76 : w.splash,
-            sfxExp: expPool[i],
-            sfxRate: isLast ? 0.94 : (0.86 + Math.random() * 0.30),
-            sfxGain: isLast ? 1.15 : (0.82 + i * 0.03)
+          weapon: missileW,
+          speed: 440 + Math.abs(slot) * 18,
+          homing: {
+            slot,
+            tx: dropX,
+            ty: aimY,
+            turnDelay: 0.32 + Math.abs(slot) * 0.055,
+            cruiseSpeed: 540 + (isLast ? 70 : (Math.random() * 60 - 20))
           }
         });
       }
@@ -847,47 +866,49 @@
     updateHUD();
   }
 
-  function spawnProjectile(ownerId, w, speed, offsetRad = 0, verticalSlot = null) {
+  function spawnProjectile(ownerId, w, speed, offsetRad = 0, homing = null) {
     const tank = state.tanks[ownerId];
     if (!tank || !tank.alive) return;
     const tip = getBarrelTip(tank);
     tank.recoil = 1.0;
-    audio.play(w.sfxShot || 'shot_cannon');
 
-    if (verticalSlot !== null) {
-      // HQ-9 vertical launch straight up from missile rack!
-      const lx = tank.x - tank.facing * 8 + verticalSlot * 5;
+    if (homing) {
+      // Launch upward from tank rack and keep the SAME projectile alive as it curves into the target!
+      const lx = tank.x - tank.facing * 6 + homing.slot * 5;
       const ly = tank.y - 26 * tank.scale;
+      const launchAng = -Math.PI / 2 + homing.slot * 0.095 + tank.facing * 0.12;
+      audio.play('shot_multi', { rate: 0.92 + Math.random() * 0.2, gain: 0.45 });
       state.projectiles.push({
         ownerId,
         weapon: w,
         x: lx,
         y: ly,
-        vx: verticalSlot * 16,
-        vy: -speed,
+        vx: Math.cos(launchAng) * speed,
+        vy: Math.sin(launchAng) * speed,
         age: 0,
         bouncesLeft: 0,
         hasSplit: true,
-        isDecorativeLaunch: true,
+        homing,
         trail: [],
         spin: 0
       });
-      // Thick white HQ-9 launch smoke column
-      for (let i = 0; i < 6; i++) {
+      // Launch smoke puff at the rack
+      for (let i = 0; i < 4; i++) {
         state.smoke.push({
-          x: lx + (Math.random() - 0.5) * 10,
-          y: ly + i * 4,
-          vx: (Math.random() - 0.5) * 28,
-          vy: 25 + Math.random() * 45,
-          size: 7 + Math.random() * 6,
-          life: 0.75 + Math.random() * 0.35,
-          maxLife: 1.1,
-          color: 'rgba(240,245,255,0.72)'
+          x: lx + (Math.random() - 0.5) * 8,
+          y: ly + i * 3,
+          vx: (Math.random() - 0.5) * 26,
+          vy: 18 + Math.random() * 32,
+          size: 6 + Math.random() * 5,
+          life: 0.6 + Math.random() * 0.3,
+          maxLife: 0.9,
+          color: 'rgba(240,245,255,0.68)'
         });
       }
       return;
     }
 
+    audio.play(w.sfxShot || 'shot_cannon');
     const baseAng = Math.atan2(tip.dirY, tip.dirX) + offsetRad;
     state.projectiles.push({
       ownerId,
@@ -1086,12 +1107,12 @@
           spawnRONumber(tank.x, tank.y - 78 * tank.scale, 'CRITICAL!!', 'label');
         }
 
-        // Giant gag effect!
+        // Giant gag effect! (MASSIVE 4.5x target for 3 turns!)
         if (w.effect === 'giant') {
-          tank.giantTurns = 2;
+          tank.giantTurns = 3;
           audio.play('item_giant');
-          spawnRONumber(tank.x, tank.y - 88 * tank.scale, 'GIANT!!', 'giant');
-          showToast(`${tank.name}が巨大化した！`, 2.0);
+          spawnRONumber(tank.x, tank.y - 120, 'SUPER GIANT!!', 'giant');
+          showToast(`${tank.name}が超巨大化した！`, 2.2);
         }
 
         if (tank.hp <= 0) {
@@ -1237,8 +1258,8 @@
   function updateTankPhysics(tank, dt) {
     if (!tank.alive) return;
     tank.recoil = Math.max(0, tank.recoil - dt * 4.8);
-    const targetScale = tank.giantTurns > 0 ? 1.65 : 1.0;
-    tank.scale += (targetScale - tank.scale) * Math.min(1, dt * 8);
+    const targetScale = tank.giantTurns > 0 ? 4.5 : 1.0;
+    tank.scale += (targetScale - tank.scale) * Math.min(1, dt * 6);
 
     // Gentle idle exhaust puff
     tank.exhaustTimer -= dt;
@@ -1443,6 +1464,17 @@
     const active = state.tanks[state.turn];
 
     if (state.phase === 'aim' && active && active.alive && !active.isAI) {
+      state.turnTimer -= dt;
+      if (state.turnTimer <= 0) {
+        state.turnTimer = 0;
+        state.charging = false;
+        fireBtn.classList.remove('charging');
+        audio.play('ui_error');
+        showToast('時間切れ！', 1.2);
+        endTurn();
+        return;
+      }
+
       if (state.input.left) moveTankHorizontal(active, -1, dt);
       if (state.input.right) moveTankHorizontal(active, 1, dt);
       if (state.input.angUp) active.angle = Math.min(89, active.angle + 58 * dt);
@@ -1463,25 +1495,47 @@
         }
       }
       updateHUD();
-    } else if (state.phase === 'ai_wait' && active && active.alive && state.aiPlan) {
+    } else if (state.phase === 'ai_wait') {
+      state.turnTimer -= dt;
       state.aiTimer -= dt;
-      active.facing = state.aiPlan.facing;
-      active.weapon = state.aiPlan.weapon;
-      active.angle += (state.aiPlan.angle - active.angle) * Math.min(1, dt * 6);
-      active.power += (state.aiPlan.power - active.power) * Math.min(1, dt * 6);
-      if (state.aiTimer <= 0) {
-        active.angle = state.aiPlan.angle;
-        active.power = state.aiPlan.power;
+      if (!active || !active.alive) {
+        endTurn();
+        return;
+      }
+      if (!state.aiPlan) {
+        state.aiPlan = planAIShot(active, state.tanks[0]);
+      }
+      if (state.aiPlan) {
+        active.facing = state.aiPlan.facing;
+        active.weapon = state.aiPlan.weapon;
+        active.angle += (state.aiPlan.angle - active.angle) * Math.min(1, dt * 6);
+        active.power += (state.aiPlan.power - active.power) * Math.min(1, dt * 6);
+      }
+      if (state.aiTimer <= 0 || state.turnTimer <= 0) {
+        if (state.aiPlan) {
+          active.angle = state.aiPlan.angle;
+          active.power = state.aiPlan.power;
+        }
         fireTankWeapon(active);
       }
       updateHUD();
     } else if (state.phase === 'projectile') {
+      state.phaseWatchdog += dt;
+      if (state.phaseWatchdog > 10.0) {
+        // Hard 10-second anti-freeze watchdog: never let a stray projectile stall the turn!
+        state.projectiles = [];
+        state.pendingShots = [];
+        state.pendingMeteors = [];
+        state.impactHold.active = false;
+        endTurn();
+        return;
+      }
       if (state.pendingShots.length > 0) {
         state.shotCooldown += dt;
         const next = state.pendingShots[0];
         if (state.shotCooldown >= next.delay) {
           state.pendingShots.shift();
-          spawnProjectile(next.ownerId, next.weapon, next.speed, next.offsetRad || 0, next.verticalSlot !== undefined ? next.verticalSlot : null);
+          spawnProjectile(next.ownerId, next.weapon, next.speed, next.offsetRad || 0, next.homing || null);
         }
       }
 
@@ -1494,8 +1548,29 @@
 
         for (let s = 0; s < subSteps; s++) {
           p.age += sdt;
-          p.vx += state.wind * WIND_ACCEL * p.weapon.windMult * sdt;
-          p.vy += GRAVITY * sdt;
+          if (p.homing) {
+            if (p.age < p.homing.turnDelay) {
+              // Phase 1: crisp upward boost fanning slightly outward
+              p.vy -= 140 * sdt;
+            } else {
+              // Phase 2: smooth natural homing arc straight into the locked-on point!
+              const dx = p.homing.tx - p.x;
+              const dy = p.homing.ty - p.y;
+              const curAng = Math.atan2(p.vy, p.vx);
+              const targetAng = Math.atan2(dy, dx);
+              let diff = targetAng - curAng;
+              while (diff > Math.PI) diff -= Math.PI * 2;
+              while (diff < -Math.PI) diff += Math.PI * 2;
+              const maxTurn = 4.6 * sdt;
+              const nextAng = curAng + Math.max(-maxTurn, Math.min(maxTurn, diff));
+              const spd = Math.min(p.homing.cruiseSpeed, Math.hypot(p.vx, p.vy) + 360 * sdt);
+              p.vx = Math.cos(nextAng) * spd;
+              p.vy = Math.sin(nextAng) * spd;
+            }
+          } else {
+            p.vx += state.wind * WIND_ACCEL * p.weapon.windMult * sdt;
+            p.vy += GRAVITY * sdt;
+          }
           p.x += p.vx * sdt;
           p.y += p.vy * sdt;
 
@@ -1511,12 +1586,6 @@
                 age: p.age, bouncesLeft: 0, hasSplit: true, trail: [], spin: 0
               });
             }
-          }
-
-          // Decorative HQ-9 vertical launch rockets disappear once above the sky
-          if (p.isDecorativeLaunch) {
-            if (p.y < -90) { hit = true; break; }
-            continue;
           }
 
           // Tank hit (scaled for giant!)
@@ -1548,7 +1617,13 @@
             }
           }
 
-          if (p.x < -140 || p.x > WORLD_W + 140 || p.y > WORLD_H + 80) {
+          // Max lifetime safety so homing/stray missiles never orbit forever
+          if (p.homing && p.age > 3.8) {
+            explodeAt(p.x, p.y, p.weapon, p.ownerId);
+            hit = true;
+            break;
+          }
+          if (p.age > 6.5 || p.x < -140 || p.x > WORLD_W + 140 || p.y > WORLD_H + 80) {
             hit = true;
             break;
           }
@@ -1582,7 +1657,8 @@
     } else if (state.phase === 'settling') {
       state.settleTimer -= dt;
       const moving = state.tanks.some((t) => t.alive && !t.onGround);
-      if (state.settleTimer <= 0 && !moving && !state.impactHold.active) {
+      if ((state.settleTimer <= 0 && !moving && !state.impactHold.active) || state.settleTimer < -2.2) {
+        state.impactHold.active = false;
         endTurn();
       }
     }
@@ -1892,11 +1968,11 @@
     ctx.stroke();
     ctx.restore();
 
-    // Overhead mini HP bar
-    const bw = 46 * Math.min(1.25, s);
+    // Overhead mini HP bar (capped offset when super-giant so it stays on screen)
+    const bw = 46 * Math.min(1.6, s);
     const bh = 6;
     const bx = tank.x - bw / 2;
-    const by = tank.y - 46 * s;
+    const by = Math.max(24, tank.y - Math.min(175, 46 * s));
     ctx.fillStyle = 'rgba(0,0,0,0.68)';
     roundRect(ctx, bx - 1.5, by - 1.5, bw + 3, bh + 3, 3);
     ctx.fill();
@@ -2542,8 +2618,12 @@
       : `${arrow}${Math.abs(state.wind).toFixed(1)}`;
 
     const active = state.tanks[state.turn];
-    turnPill.textContent = `${active.name}のターン`;
+    const showSec = (state.phase === 'aim' || state.phase === 'ai_wait')
+      ? ` ${Math.max(0, Math.ceil(state.turnTimer))}s`
+      : '';
+    turnPill.textContent = `${active.name}のターン${showSec}`;
     turnPill.classList.toggle('p2', active.id === 1);
+    turnPill.classList.toggle('urgent', state.phase === 'aim' && state.turnTimer <= 3);
 
     fuelFill.style.width = `${(active.fuel / active.maxFuel) * 100}%`;
     angleVal.textContent = `${Math.round(active.angle)}°`;
@@ -2751,6 +2831,13 @@
     e.preventDefault();
     state.charging = false;
     fireBtn.classList.remove('charging');
+    state.turnTimer = TURN_TIME_LIMIT;
+    state.phaseWatchdog = 0;
+    state.projectiles = [];
+    state.pendingShots = [];
+    state.pendingMeteors = [];
+    state.impactHold.active = false;
+    state.lockOn.active = false;
     const active = state.tanks[state.turn];
     if (active && !active.isAI && state.phase === 'aim') fireTankWeapon(active);
   };

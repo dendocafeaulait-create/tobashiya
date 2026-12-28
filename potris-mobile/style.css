@@ -192,6 +192,12 @@ html, body {
   border-color: rgba(46, 196, 182, 0.55);
 }
 
+.turn-pill.urgent {
+  background: rgba(239, 71, 111, 0.42);
+  border-color: #ef476f;
+  animation: pulseItem 0.45s ease-in-out infinite;
+}
+
 .hud-actions {
   display: flex;
   gap: 4px;

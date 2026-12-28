@@ -30,6 +30,7 @@
     { id: 'shot_slingshot', name: '13 パチンコ弾', cat: '発射', type: 'sweep', p1: 280, p2: 640, d: 0.1, g: 0.15, wave: 'triangle' },
     { id: 'shot_firework', name: '14 花火打ち上げ', cat: '発射', type: 'rocket', p1: 260, p2: 880, d: 0.34, g: 0.16 },
     { id: 'shot_railgun', name: '15 レールガン', cat: '発射', type: 'cannon', p1: 680, p2: 45, d: 0.32, g: 0.24 },
+    { id: 'multi9_launch', name: 'マルチ9発 斉射!', cat: '発射', type: 'rocket', p1: 190, p2: 520, d: 0.65, g: 0.3 },
 
     // 16-32: 着弾・爆発音
     { id: 'exp_small', name: '16 小爆発', cat: '着弾', type: 'boom', p1: 140, p2: 36, d: 0.3, g: 0.22, nf: 700 },
@@ -151,7 +152,7 @@
       this.sampleIds = [
         'shot_cannon', 'shot_heavy', 'shot_rocket', 'shot_multi', 'shot_cluster',
         'exp_small', 'exp_medium', 'exp_big', 'exp_mega', 'exp_drill', 'exp_cluster',
-        'exp_shockwave', 'item_rocket', 'ui_weapon1', 'ui_weapon2'
+        'exp_shockwave', 'item_rocket', 'ui_weapon1', 'ui_weapon2', 'multi9_launch'
       ];
     }
 
@@ -328,7 +329,7 @@
       src.start(start);
     }
 
-    play(id) {
+    play(id, opts = null) {
       this.unlock();
       if (this.muted || !this.ctx) return;
       const s = SFX_MAP.get(id);
@@ -340,7 +341,8 @@
         const src = this.ctx.createBufferSource();
         const g = this.ctx.createGain();
         src.buffer = realBuf;
-        g.gain.value = 0.95;
+        if (opts && opts.rate) src.playbackRate.value = opts.rate;
+        g.gain.value = opts && opts.gain ? opts.gain : 0.95;
         src.connect(g);
         g.connect(this.sfxGain);
         src.start(0);

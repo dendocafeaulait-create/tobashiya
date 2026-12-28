@@ -38,7 +38,7 @@
       trim: '#cbf3f0',
       weapons: [
         { name: '2連射', shape: 'missile', damage: 175, radius: 34, splash: 48, speedMult: 1.02, windMult: 0.92, count: 2, split: false, color: '#72efdd', trail: '#c7f9cc', knockback: 125, sfxShot: 'shot_multi', sfxExp: 'exp_small' },
-        { name: '3方向拡散', shape: 'cluster', damage: 165, radius: 36, splash: 52, speedMult: 1.0, windMult: 1.08, count: 1, split: true, color: '#f72585', trail: '#ffccd5', knockback: 115, sfxShot: 'shot_cluster', sfxExp: 'exp_cluster' }
+        { name: 'マルチ9発', shape: 'hq9', mode: 'vertical9', damage: 58, radius: 30, splash: 54, speedMult: 1.0, windMult: 0.0, count: 9, split: false, color: '#e2e8f0', trail: '#ffffff', knockback: 85, sfxShot: 'shot_rocket', sfxExp: 'exp_small' }
       ]
     },
     digger: {
@@ -117,15 +117,15 @@
     multi9: {
       id: 'multi9',
       name: 'マルチミサイル9発',
-      short: '9発ミサイル',
+      short: 'マルチ9発',
       icon: '💥',
       color: '#38bdf8',
       instant: false,
       weapon: {
-        name: 'マルチミサイル9発', shape: 'missile', damage: 95, radius: 30, splash: 50,
-        speedMult: 1.04, windMult: 0.8, count: 9, shotGap: 0.10, spreadDeg: 1.8, split: false,
-        color: '#38bdf8', trail: '#e0f2fe', knockback: 95,
-        sfxShot: 'shot_multi', sfxExp: 'exp_small'
+        name: 'マルチミサイル9発', shape: 'hq9', mode: 'vertical9', damage: 64, radius: 32, splash: 58,
+        speedMult: 1.0, windMult: 0.0, count: 9, split: false,
+        color: '#e2e8f0', trail: '#ffffff', knockback: 95,
+        sfxShot: 'shot_rocket', sfxExp: 'exp_small'
       }
     },
     heal: {
@@ -226,10 +226,13 @@
   const tCtx = terrainCanvas.getContext('2d', { willReadFrequently: true });
   let terrainAlpha = new Uint8Array(WORLD_W * WORLD_H);
 
-  // Settings & state
+  // Settings & state (load saved CPU difficulty)
+  const savedDiff = (() => {
+    try { return localStorage.getItem('potris_diff'); } catch (_) { return null; }
+  })();
   const settings = {
     mode: 'cpu',
-    diff: 'normal',
+    diff: ['very_easy', 'easy', 'normal', 'hard'].includes(savedDiff) ? savedDiff : 'easy',
     tank: 'cannon',
     stage: 0,
     windMode: 'gentle' // 'gentle' | 'none'
@@ -251,6 +254,7 @@
     ambient: [],
     pendingShots: [],
     pendingMeteors: [],
+    lockOn: { active: false, x: 0, y: 0, timer: 0 },
     shotCooldown: 0,
     impactHold: { active: false, timer: 0, x: WORLD_W / 2, y: WORLD_H / 2, radius: 50 },
     screenFlash: 0,
@@ -775,18 +779,62 @@
     const tip = getBarrelTip(tank);
     const speed = (MIN_POWER_SPEED + (tank.power / 100) * (MAX_POWER_SPEED - MIN_POWER_SPEED)) * w.speedMult;
 
-    const gap = w.shotGap || 0.22;
-    const mid = (w.count - 1) / 2;
-    for (let i = 0; i < w.count; i++) {
-      const offsetDeg = w.spreadDeg ? (i - mid) * w.spreadDeg : 0;
-      const spdVar = w.count >= 5 ? (0.94 + (i / Math.max(1, w.count - 1)) * 0.12) : 1.0;
-      state.pendingShots.push({
-        delay: i * gap,
-        ownerId: tank.id,
-        weapon: w,
-        speed: speed * spdVar,
-        offsetRad: (offsetDeg * Math.PI) / 180
-      });
+    if (w.mode === 'vertical9') {
+      // HQ-9 / Splatoon 3 Tenta Missiles: 9 missiles launch vertically, lock onto enemy, then rain down!
+      const target = state.tanks.find((t) => t.id !== tank.id && t.alive) || tank;
+      const aimX = Math.max(110, Math.min(WORLD_W - 110, target.x));
+      state.lockOn = { active: true, x: aimX, y: target.y - 16 * target.scale, timer: 2.3 };
+      audio.play('ui_lockon');
+      audio.play('multi9_launch');
+      showToast(`${tank.name}: マルチミサイル9発 ロックオン!!`, 1.7);
+
+      // Launch 9 vertical tubes sequentially (fast!)
+      for (let i = 0; i < 9; i++) {
+        const slot = i - 4;
+        state.pendingShots.push({
+          delay: i * 0.08,
+          ownerId: tank.id,
+          weapon: w,
+          speed: 740 + Math.random() * 80,
+          verticalSlot: slot
+        });
+        // Schedule rain-down onto lock-on zone after soaring skyward (escalating explosion sounds!)
+        const dropX = Math.max(60, Math.min(WORLD_W - 60, aimX + slot * 30 + (Math.random() - 0.5) * 44));
+        const expPool = ['exp_small', 'exp_medium', 'exp_big', 'exp_shockwave', 'exp_medium', 'exp_big', 'exp_small', 'exp_big', 'exp_mega'];
+        const isLast = i === 8;
+        state.pendingMeteors.push({
+          delay: 0.95 + i * 0.14,
+          ownerId: tank.id,
+          targetX: dropX,
+          isMissile: true,
+          weapon: {
+            ...w,
+            radius: isLast ? 48 : w.radius,
+            splash: isLast ? 76 : w.splash,
+            sfxExp: expPool[i],
+            sfxRate: isLast ? 0.94 : (0.86 + Math.random() * 0.30),
+            sfxGain: isLast ? 1.15 : (0.82 + i * 0.03)
+          }
+        });
+      }
+      state.camMode = 'overview';
+      camBtn.textContent = 'ズーム';
+    } else {
+      const gap = w.shotGap || 0.22;
+      const mid = (w.count - 1) / 2;
+      for (let i = 0; i < w.count; i++) {
+        const offsetDeg = w.spreadDeg ? (i - mid) * w.spreadDeg : 0;
+        const spdVar = w.count >= 5 ? (0.94 + (i / Math.max(1, w.count - 1)) * 0.12) : 1.0;
+        state.pendingShots.push({
+          delay: i * gap,
+          ownerId: tank.id,
+          weapon: w,
+          speed: speed * spdVar,
+          offsetRad: (offsetDeg * Math.PI) / 180
+        });
+      }
+      state.camMode = 'follow';
+      camBtn.textContent = '全体';
     }
 
     if (isItem) {
@@ -796,17 +844,49 @@
 
     state.shotCooldown = 0;
     state.phase = 'projectile';
-    state.camMode = 'follow';
-    camBtn.textContent = '全体';
     updateHUD();
   }
 
-  function spawnProjectile(ownerId, w, speed, offsetRad = 0) {
+  function spawnProjectile(ownerId, w, speed, offsetRad = 0, verticalSlot = null) {
     const tank = state.tanks[ownerId];
     if (!tank || !tank.alive) return;
     const tip = getBarrelTip(tank);
     tank.recoil = 1.0;
     audio.play(w.sfxShot || 'shot_cannon');
+
+    if (verticalSlot !== null) {
+      // HQ-9 vertical launch straight up from missile rack!
+      const lx = tank.x - tank.facing * 8 + verticalSlot * 5;
+      const ly = tank.y - 26 * tank.scale;
+      state.projectiles.push({
+        ownerId,
+        weapon: w,
+        x: lx,
+        y: ly,
+        vx: verticalSlot * 16,
+        vy: -speed,
+        age: 0,
+        bouncesLeft: 0,
+        hasSplit: true,
+        isDecorativeLaunch: true,
+        trail: [],
+        spin: 0
+      });
+      // Thick white HQ-9 launch smoke column
+      for (let i = 0; i < 6; i++) {
+        state.smoke.push({
+          x: lx + (Math.random() - 0.5) * 10,
+          y: ly + i * 4,
+          vx: (Math.random() - 0.5) * 28,
+          vy: 25 + Math.random() * 45,
+          size: 7 + Math.random() * 6,
+          life: 0.75 + Math.random() * 0.35,
+          maxLife: 1.1,
+          color: 'rgba(240,245,255,0.72)'
+        });
+      }
+      return;
+    }
 
     const baseAng = Math.atan2(tip.dirY, tip.dirX) + offsetRad;
     state.projectiles.push({
@@ -853,7 +933,7 @@
     carveCrater(x, y, w.radius, true);
     const isBig = w.radius >= 55;
     const isMega = w.radius >= 75;
-    audio.play(w.sfxExp || (isBig ? 'exp_big' : 'exp_medium'));
+    audio.play(w.sfxExp || (isBig ? 'exp_big' : 'exp_medium'), w.sfxRate ? { rate: w.sfxRate, gain: w.sfxGain } : null);
     state.shake = Math.min(44, Math.max(state.shake, isMega ? 40 : isBig ? 28 : 19));
     state.screenFlash = isMega ? 0.62 : isBig ? 0.40 : 0.24;
     state.hitStop = isMega ? 0.075 : isBig ? 0.048 : 0.025;
@@ -1083,8 +1163,8 @@
         if (err < bestErr) { bestErr = err; bestAngle = ang; bestPower = pwr; }
       }
     }
-    // Fine-tune search only for normal/hard (keeps Easy genuinely beginner-friendly!)
-    if (settings.diff !== 'easy') {
+    // Fine-tune search only for normal/hard (keeps Easy & Very Easy genuinely forgiving!)
+    if (settings.diff === 'normal' || settings.diff === 'hard') {
       for (let ang = bestAngle - 5; ang <= bestAngle + 5; ang += 2) {
         for (let pwr = Math.max(15, bestPower - 6); pwr <= Math.min(100, bestPower + 6); pwr += 2) {
           const err = simulateShotDistance(shooter, target, ang, pwr, w);
@@ -1093,18 +1173,24 @@
       }
     }
 
-    const spread = settings.diff === 'easy'
-      ? { a: 15, p: 24 }
-      : settings.diff === 'normal'
-        ? { a: 7.5, p: 12 }
-        : { a: 2.8, p: 4.5 };
+    const spread = settings.diff === 'very_easy'
+      ? { a: 22, p: 36 }
+      : settings.diff === 'easy'
+        ? { a: 16, p: 28 }
+        : settings.diff === 'normal'
+          ? { a: 8.5, p: 14 }
+          : { a: 3.0, p: 5.0 };
 
-    // On Easy, avoid exact dead-center hits by pushing error away slightly from 0
+    // On Very Easy / Easy, push aim deliberately off-center so CPU doesn't snipe the player!
     const jitter = (range) => {
       const r = Math.random() * 2 - 1;
+      if (settings.diff === 'very_easy') {
+        const sign = r < 0 ? -1 : 1;
+        return sign * (0.55 + Math.abs(r) * 0.45) * range;
+      }
       if (settings.diff === 'easy') {
         const sign = r < 0 ? -1 : 1;
-        return sign * (0.35 + Math.abs(r) * 0.65) * range;
+        return sign * (0.38 + Math.abs(r) * 0.62) * range;
       }
       return r * range;
     };
@@ -1310,25 +1396,47 @@
       }
     }
 
-    // Pending meteor barrage
+    // Lock-on reticle countdown
+    if (state.lockOn.active) {
+      state.lockOn.timer -= dt;
+      if (state.lockOn.timer <= 0) state.lockOn.active = false;
+    }
+
+    // Pending meteor / HQ-9 vertical missile rain-down barrage
     for (let i = state.pendingMeteors.length - 1; i >= 0; i--) {
       const m = state.pendingMeteors[i];
       m.delay -= dt;
       if (m.delay <= 0) {
         state.pendingMeteors.splice(i, 1);
-        state.projectiles.push({
-          ownerId: m.ownerId,
-          weapon: { name: '隕石', shape: 'meteor', damage: 170, radius: 46, splash: 68, color: '#ff7b00', trail: '#ffbe0b', windMult: 0, knockback: 210, sfxExp: 'exp_big' },
-          x: m.targetX - 180,
-          y: -60,
-          vx: 260,
-          vy: 640,
-          age: 0.2,
-          bouncesLeft: 0,
-          hasSplit: true,
-          trail: [],
-          spin: 0
-        });
+        if (m.isMissile) {
+          state.projectiles.push({
+            ownerId: m.ownerId,
+            weapon: m.weapon,
+            x: m.targetX + (Math.random() - 0.5) * 40,
+            y: -55,
+            vx: (Math.random() - 0.5) * 35,
+            vy: 690 + Math.random() * 90,
+            age: 0.25,
+            bouncesLeft: 0,
+            hasSplit: true,
+            trail: [],
+            spin: 0
+          });
+        } else {
+          state.projectiles.push({
+            ownerId: m.ownerId,
+            weapon: { name: '隕石', shape: 'meteor', damage: 170, radius: 46, splash: 68, color: '#ff7b00', trail: '#ffbe0b', windMult: 0, knockback: 210, sfxExp: 'exp_big' },
+            x: m.targetX - 180,
+            y: -60,
+            vx: 260,
+            vy: 640,
+            age: 0.2,
+            bouncesLeft: 0,
+            hasSplit: true,
+            trail: [],
+            spin: 0
+          });
+        }
       }
     }
 
@@ -1373,7 +1481,7 @@
         const next = state.pendingShots[0];
         if (state.shotCooldown >= next.delay) {
           state.pendingShots.shift();
-          spawnProjectile(next.ownerId, next.weapon, next.speed, next.offsetRad || 0);
+          spawnProjectile(next.ownerId, next.weapon, next.speed, next.offsetRad || 0, next.verticalSlot !== undefined ? next.verticalSlot : null);
         }
       }
 
@@ -1403,6 +1511,12 @@
                 age: p.age, bouncesLeft: 0, hasSplit: true, trail: [], spin: 0
               });
             }
+          }
+
+          // Decorative HQ-9 vertical launch rockets disappear once above the sky
+          if (p.isDecorativeLaunch) {
+            if (p.y < -90) { hit = true; break; }
+            continue;
           }
 
           // Tank hit (scaled for giant!)
@@ -1445,14 +1559,17 @@
         } else {
           p.trail.push({ x: p.x, y: p.y });
           if (p.trail.length > 30) p.trail.shift();
-          // Extra rocket smoke trail
-          if ((p.weapon.shape === 'rocket' || p.weapon.shape === 'meteor') && Math.random() < 0.65) {
+          // Extra thick white bumpy contrail smoke for rockets & HQ-9 missiles
+          if ((p.weapon.shape === 'rocket' || p.weapon.shape === 'hq9' || p.weapon.shape === 'meteor') && Math.random() < (p.weapon.shape === 'hq9' ? 0.95 : 0.65)) {
             state.smoke.push({
-              x: p.x, y: p.y,
-              vx: (Math.random() - 0.5) * 20, vy: -10 - Math.random() * 15,
-              size: p.weapon.shape === 'rocket' ? 10 : 8,
-              life: 0.55, maxLife: 0.55,
-              color: p.weapon.shape === 'rocket' ? 'rgba(240,245,255,0.6)' : 'rgba(255,140,40,0.45)'
+              x: p.x + (Math.random() - 0.5) * 3,
+              y: p.y + (Math.random() - 0.5) * 3,
+              vx: (Math.random() - 0.5) * 14,
+              vy: (Math.random() - 0.5) * 14,
+              size: p.weapon.shape === 'hq9' ? (6.5 + Math.random() * 4) : p.weapon.shape === 'rocket' ? 10 : 8,
+              life: p.weapon.shape === 'hq9' ? 0.72 : 0.55,
+              maxLife: p.weapon.shape === 'hq9' ? 0.72 : 0.55,
+              color: p.weapon.shape === 'meteor' ? 'rgba(255,140,40,0.45)' : 'rgba(245,248,255,0.78)'
             });
           }
         }
@@ -1874,16 +1991,28 @@
 
   // Custom distinct projectile shapes!
   function drawProjectile(p) {
-    // Glowing trail ribbon
+    // Glowing trail ribbon (thick bumpy white contrail for HQ-9)
     if (p.trail.length > 1) {
       ctx.save();
-      ctx.strokeStyle = p.weapon.trail;
-      ctx.lineWidth = p.weapon.shape === 'rocket' ? 5 : 3.5;
-      ctx.globalAlpha = 0.58;
-      ctx.beginPath();
-      ctx.moveTo(p.trail[0].x, p.trail[0].y);
-      for (const pt of p.trail) ctx.lineTo(pt.x, pt.y);
-      ctx.stroke();
+      if (p.weapon.shape === 'hq9') {
+        for (let ti = 0; ti < p.trail.length; ti++) {
+          const pt = p.trail[ti];
+          const frac = ti / p.trail.length;
+          ctx.globalAlpha = frac * 0.72;
+          ctx.fillStyle = '#f8fafc';
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 2.2 + frac * 4.5 + Math.sin(ti * 1.9) * 1.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else {
+        ctx.strokeStyle = p.weapon.trail;
+        ctx.lineWidth = p.weapon.shape === 'rocket' ? 5 : 3.5;
+        ctx.globalAlpha = 0.58;
+        ctx.beginPath();
+        ctx.moveTo(p.trail[0].x, p.trail[0].y);
+        for (const pt of p.trail) ctx.lineTo(pt.x, pt.y);
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -1925,6 +2054,60 @@
       ctx.moveTo(-7, 0); ctx.lineTo(-14, -7); ctx.lineTo(-11, 0); ctx.lineTo(-14, 7);
       ctx.closePath();
       ctx.fill();
+    } else if (shape === 'hq9') {
+      // Sleek metallic dark-gray tactical missile with forward canards, swept rear delta fins & twin nozzle
+      ctx.scale(1.18, 1.18);
+      // Thruster flame jet
+      ctx.fillStyle = Math.random() > 0.4 ? '#fff8d6' : '#ffd166';
+      ctx.beginPath();
+      ctx.moveTo(-22, -2.5);
+      ctx.lineTo(-34 - Math.random() * 10, 0);
+      ctx.lineTo(-22, 2.5);
+      ctx.closePath();
+      ctx.fill();
+      // Exhaust nozzle
+      ctx.fillStyle = '#475569';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1;
+      ctx.fillRect(-23, -2.8, 4, 5.6);
+      ctx.strokeRect(-23, -2.8, 4, 5.6);
+      // Rear swept delta fins
+      ctx.fillStyle = '#4b5563';
+      ctx.beginPath();
+      ctx.moveTo(-12, -3); ctx.lineTo(-19, -9.5); ctx.lineTo(-21, -9.5); ctx.lineTo(-20, -3);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-12, 3); ctx.lineTo(-19, 9.5); ctx.lineTo(-21, 9.5); ctx.lineTo(-20, 3);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      // Long metallic fuselage gradient
+      const mg = ctx.createLinearGradient(0, -3.5, 0, 3.5);
+      mg.addColorStop(0, '#9ca3af');
+      mg.addColorStop(0.45, '#64748b');
+      mg.addColorStop(1, '#334155');
+      ctx.fillStyle = mg;
+      ctx.fillRect(-19, -3.2, 30, 6.4);
+      ctx.strokeRect(-19, -3.2, 30, 6.4);
+      // Panel seam rings
+      ctx.fillStyle = '#1f2937';
+      ctx.fillRect(-10, -3.2, 1.5, 6.4);
+      ctx.fillRect(0, -3.2, 1.5, 6.4);
+      // Forward small canard fins
+      ctx.fillStyle = '#4b5563';
+      ctx.beginPath();
+      ctx.moveTo(10, -3); ctx.lineTo(7, -6.8); ctx.lineTo(5.5, -3);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(10, 3); ctx.lineTo(7, 6.8); ctx.lineTo(5.5, 3);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      // Sharp tapered nosecone
+      ctx.fillStyle = mg;
+      ctx.beginPath();
+      ctx.moveTo(22, 0);
+      ctx.quadraticCurveTo(16, -3.2, 11, -3.2);
+      ctx.lineTo(11, 3.2);
+      ctx.quadraticCurveTo(16, 3.2, 22, 0);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
     } else if (shape === 'missile' || shape === 'rocket') {
       const sc = shape === 'rocket' ? 1.5 : 1.0;
       ctx.scale(sc, sc);
@@ -2185,6 +2368,46 @@
     ctx.lineTo(WORLD_W + 400, WORLD_H + 300);
     ctx.closePath();
     ctx.fill();
+
+    // Splatoon-style spinning Lock-on reticle for マルチミサイル9発!
+    if (state.lockOn.active) {
+      const lx = state.lockOn.x;
+      const ly = state.lockOn.y;
+      ctx.save();
+      ctx.translate(lx, ly);
+      const pulse = 1 + Math.sin(state.time * 18) * 0.08;
+      ctx.scale(pulse, pulse);
+      ctx.strokeStyle = '#ffd166';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 56, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.rotate(state.time * 4.5);
+      ctx.strokeStyle = '#f72585';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([14, 10]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 72, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // Crosshair ticks
+      for (let k = 0; k < 4; k++) {
+        ctx.rotate(Math.PI / 2);
+        ctx.beginPath();
+        ctx.moveTo(46, 0); ctx.lineTo(82, 0);
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.save();
+      ctx.font = '900 18px -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffd166';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 4;
+      ctx.strokeText('LOCK ON ×9!!', lx, ly - 86);
+      ctx.fillText('LOCK ON ×9!!', lx, ly - 86);
+      ctx.restore();
+    }
 
     // Impact crater pulsing highlight during impact hold
     if (state.impactHold.active) {
@@ -2657,7 +2880,14 @@
     settings.mode = v;
     document.getElementById('diff-block').classList.toggle('hidden', v !== 'cpu');
   });
-  bindSeg('diff-select', 'diff', (v) => { settings.diff = v; });
+  bindSeg('diff-select', 'diff', (v) => {
+    settings.diff = v;
+    try { localStorage.setItem('potris_diff', v); } catch (_) {}
+  });
+  // Sync initial active button highlight for saved CPU difficulty
+  document.querySelectorAll('#diff-select .seg-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.diff === settings.diff);
+  });
   bindSeg('tank-select', 'tank', (v) => { settings.tank = v; });
   bindSeg('stage-select', 'stage', (v) => { settings.stage = Number(v); });
   bindSeg('wind-select', 'wind', (v) => { settings.windMode = v; });

@@ -1,0 +1,10 @@
+{
+  "name": "POTRIS Mobile",
+  "short_name": "POTRIS",
+  "description": "iPhone対応の2Dターン制戦車シューティングゲーム（ポトリス風）",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0d1b2a",
+  "theme_color": "#0d1b2a"
+}

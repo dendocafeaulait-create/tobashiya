@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="POTRIS" />
+  <meta name="theme-color" content="#0d1b2a" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='36' fill='%23102338'/%3E%3Cpath d='M35 125h110l-12 22H47z' fill='%232e4057'/%3E%3Crect x='50' y='96' width='80' height='32' rx='10' fill='%23ff6b35'/%3E%3Cpath d='M95 102l48-34 8 11-48 34z' fill='%23ffd166'/%3E%3Ccircle cx='90' cy='96' r='22' fill='%23ff8855'/%3E%3C/svg%3E" />
+  <title>POTRIS Mobile</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Top HUD -->
+    <header id="hud" class="hud hidden">
+      <div class="hud-side hud-p1">
+        <div class="player-badge">
+          <span class="dot p1-dot"></span>
+          <span id="p1-label">P1</span>
+          <span id="p1-hp-text" class="hp-text">1000</span>
+          <span id="p1-status" class="status-tag hidden"></span>
+        </div>
+        <div class="hp-bar"><div id="p1-hp-fill" class="hp-fill p1-fill"></div></div>
+      </div>
+
+      <div class="hud-center">
+        <div class="wind-box">
+          <span class="wind-label">WIND</span>
+          <div class="wind-gauge">
+            <div class="wind-mid"></div>
+            <div id="wind-fill" class="wind-fill"></div>
+          </div>
+          <span id="wind-value" class="wind-value">0</span>
+        </div>
+        <div id="turn-pill" class="turn-pill">P1のターン</div>
+      </div>
+
+      <div class="hud-side hud-p2">
+        <div class="player-badge right">
+          <span id="p2-status" class="status-tag hidden"></span>
+          <span id="p2-hp-text" class="hp-text">1000</span>
+          <span id="p2-label">CPU</span>
+          <span class="dot p2-dot"></span>
+        </div>
+        <div class="hp-bar"><div id="p2-hp-fill" class="hp-fill p2-fill"></div></div>
+      </div>
+
+      <div class="hud-actions">
+        <button id="btn-sound-panel" class="icon-btn" title="BGM/SE" aria-label="BGMとSE">🎵</button>
+        <button id="btn-cam" class="icon-btn" title="カメラ切替" aria-label="カメラ切替">ズーム</button>
+        <button id="btn-mute" class="icon-btn" title="音切替" aria-label="音切替">🔊</button>
+        <button id="btn-menu" class="icon-btn" title="メニュー" aria-label="メニュー">≡</button>
+      </div>
+    </header>
+
+    <!-- Game Canvas Stage -->
+    <main id="stage">
+      <canvas id="game-canvas"></canvas>
+      <div id="toast" class="toast hidden"></div>
+    </main>
+
+    <!-- Bottom Touch Controls -->
+    <footer id="controls" class="controls hidden">
+      <div class="power-strip">
+        <div class="stat-chip">
+          <span class="chip-label">燃料</span>
+          <div class="mini-bar"><div id="fuel-fill" class="fuel-fill"></div></div>
+        </div>
+        <div class="stat-chip power-chip">
+          <span class="chip-label">角 <strong id="angle-val">45°</strong></span>
+          <span class="chip-label">力 <strong id="power-val">55%</strong></span>
+          <div class="power-bar">
+            <div id="prev-power-marker" class="prev-marker hidden" title="前回のパワー"></div>
+            <div id="power-fill" class="power-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="control-row">
+        <div class="pad-group">
+          <div class="dpad">
+            <button id="btn-left" class="ctrl-btn move-btn" aria-label="左へ移動">◀</button>
+            <button id="btn-right" class="ctrl-btn move-btn" aria-label="右へ移動">▶</button>
+          </div>
+          <div class="dpad">
+            <button id="btn-ang-down" class="ctrl-btn ang-btn" aria-label="角度を下げる">−</button>
+            <button id="btn-ang-up" class="ctrl-btn ang-btn" aria-label="角度を上げる">＋</button>
+          </div>
+        </div>
+
+        <div class="weapon-group">
+          <button id="btn-w1" class="weapon-btn active" data-weapon="0">
+            <span class="w-key">1</span>
+            <span class="w-name" id="w1-name">通常弾</span>
+          </button>
+          <button id="btn-w2" class="weapon-btn" data-weapon="1">
+            <span class="w-key">2</span>
+            <span class="w-name" id="w2-name">重榴弾</span>
+          </button>
+          <button id="btn-w3" class="weapon-btn item-btn hidden" data-weapon="2">
+            <span class="w-key item-key">★</span>
+            <span class="w-name" id="w3-name">アイテム</span>
+          </button>
+        </div>
+
+        <div class="fire-group">
+          <button id="btn-fire" class="fire-btn" aria-label="発射">
+            <span class="fire-main">FIRE</span>
+            <span class="fire-sub">タップ/長押し</span>
+          </button>
+        </div>
+      </div>
+    </footer>
+
+    <!-- Start / Setup Overlay -->
+    <div id="menu-overlay" class="overlay">
+      <div class="modal-card">
+        <div class="logo-wrap">
+          <div class="logo-sub">MOBILE ARTILLERY DELUXE</div>
+          <h1 class="logo-title">POTRIS</h1>
+        </div>
+
+        <div class="option-block">
+          <div class="option-label">モード</div>
+          <div class="seg-row" id="mode-select">
+            <button class="seg-btn active" data-mode="cpu">1P vs CPU</button>
+            <button class="seg-btn" data-mode="pvp">2P 交代対戦</button>
+          </div>
+        </div>
+
+        <div class="option-block" id="diff-block">
+          <div class="option-label">CPUの強さ</div>
+          <div class="seg-row" id="diff-select">
+            <button class="seg-btn" data-diff="easy">かんたん</button>
+            <button class="seg-btn active" data-diff="normal">ふつう</button>
+            <button class="seg-btn" data-diff="hard">つよい</button>
+          </div>
+        </div>
+
+        <div class="option-block">
+          <div class="option-label">自機タイプ</div>
+          <div class="seg-row tank-select" id="tank-select">
+            <button class="seg-btn active" data-tank="cannon">
+              <strong>キャノン</strong>
+              <small>バランス型</small>
+            </button>
+            <button class="seg-btn" data-tank="multi">
+              <strong>マルチ</strong>
+              <small>2連/拡散</small>
+            </button>
+            <button class="seg-btn" data-tank="digger">
+              <strong>ディガー</strong>
+              <small>地形破壊</small>
+            </button>
+          </div>
+        </div>
+
+        <div class="option-block">
+          <div class="option-label">ステージ</div>
+          <div class="seg-row" id="stage-select">
+            <button class="seg-btn active" data-stage="0">草原の丘</button>
+            <button class="seg-btn" data-stage="1">砂漠の峡谷</button>
+            <button class="seg-btn" data-stage="2">雪山の砦</button>
+          </div>
+        </div>
+
+        <div class="option-block">
+          <div class="option-label">BGM（8種類・対戦中も変更可）</div>
+          <select id="menu-bgm-select" class="bgm-select"></select>
+        </div>
+
+        <div class="menu-btn-row">
+          <button id="btn-start" class="primary-btn">バトル開始</button>
+          <button id="btn-open-sound" class="secondary-btn sound-open-btn">🎵 BGM8種 / SE100種</button>
+        </div>
+        <p class="hint-text">
+          パラシュートの「？」箱を拾うか撃ってアイテムGET！<br />
+          画面ドラッグで照準、FIREタップ即発射 / 長押しチャージ。
+        </p>
+      </div>
+    </div>
+
+    <!-- Sound Test Modal (8 BGMs + 100 SEs) -->
+    <div id="sound-overlay" class="overlay hidden">
+      <div class="modal-card sound-card">
+        <div class="sound-header">
+          <div>
+            <div class="logo-sub">SOUND GALLERY</div>
+            <h2 class="sound-title">BGM 8種 &amp; SE 100種</h2>
+          </div>
+          <button id="btn-close-sound" class="icon-btn">✕ 閉じる</button>
+        </div>
+
+        <div class="sound-section">
+          <div class="option-label">BGM選択（タップで再生・切替）</div>
+          <div id="bgm-grid" class="bgm-grid"></div>
+          <div class="bgm-ctrl-row">
+            <button id="btn-bgm-toggle" class="secondary-btn small-btn">BGM ON/OFF</button>
+          </div>
+        </div>
+
+        <div class="sound-section">
+          <div class="sound-cat-row" id="se-cat-row"></div>
+          <div id="se-grid" class="se-grid"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Result Overlay -->
+    <div id="result-overlay" class="overlay hidden">
+      <div class="modal-card result-card">
+        <div id="result-kicker" class="logo-sub">VICTORY</div>
+        <h2 id="result-title" class="result-title">P1 の勝利！</h2>
+        <p id="result-desc" class="result-desc">敵戦車を撃破した</p>
+        <div class="result-actions">
+          <button id="btn-rematch" class="primary-btn">もう一戦</button>
+          <button id="btn-back-menu" class="secondary-btn">設定へ戻る</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="audio.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

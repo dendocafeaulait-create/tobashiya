@@ -2434,14 +2434,17 @@
     if (!tank || !tank.alive || tank.isAI || state.phase !== 'aim') return;
     const tip = getBarrelTip(tank);
     const w = getSelectedWeapon(tank);
-    const speed = (MIN_POWER_SPEED + (tank.power / 100) * (MAX_POWER_SPEED - MIN_POWER_SPEED)) * w.speedMult;
+    // Fixed reference power (~62%) so the guide line shows launch angle & wind curve
+    // WITHOUT stretching/shrinking when charging FIRE power!
+    const REF_POWER = 62;
+    const speed = (MIN_POWER_SPEED + (REF_POWER / 100) * (MAX_POWER_SPEED - MIN_POWER_SPEED)) * w.speedMult;
 
     let x = tip.x;
     let y = tip.y;
     let vx = tip.dirX * speed;
     let vy = tip.dirY * speed;
     const dt = 0.04;
-    const maxSteps = 46; // Long readable arc past apex, no landing crosshair so skill still matters!
+    const maxSteps = 44;
 
     ctx.save();
     for (let i = 0; i < maxSteps; i++) {
@@ -2455,8 +2458,8 @@
 
       if (i % 2 === 0) {
         const progress = i / maxSteps;
-        const alpha = (1 - progress) * 0.88;
-        const r = Math.max(2.2, 4.2 - progress * 1.9);
+        const alpha = (1 - progress) * 0.85;
+        const r = Math.max(2.2, 4.1 - progress * 1.8);
         ctx.globalAlpha = alpha;
         ctx.fillStyle = '#0f172a';
         ctx.beginPath();

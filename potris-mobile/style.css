@@ -255,6 +255,32 @@ html, body {
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
 }
 
+.countdown-big {
+  position: absolute;
+  top: 46px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 72px;
+  font-weight: 900;
+  line-height: 1;
+  color: #ffe066;
+  text-shadow: 0 4px 0 #7f1d1d, 0 0 24px rgba(239, 71, 111, 0.85);
+  pointer-events: none;
+  z-index: 6;
+  font-variant-numeric: tabular-nums;
+  animation: popCount 0.35s ease-out;
+}
+
+.countdown-big.danger {
+  color: #ff4d6d;
+  text-shadow: 0 4px 0 #450a0a, 0 0 30px rgba(255, 77, 109, 0.95);
+}
+
+@keyframes popCount {
+  0% { transform: translateX(-50%) scale(1.6); opacity: 0.4; }
+  100% { transform: translateX(-50%) scale(1.0); opacity: 1; }
+}
+
 /* Bottom Controls */
 .controls {
   display: flex;

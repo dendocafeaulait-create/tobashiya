@@ -192,6 +192,7 @@
   const resultOverlay = document.getElementById('result-overlay');
   const soundOverlay = document.getElementById('sound-overlay');
   const toastEl = document.getElementById('toast');
+  const countdownEl = document.getElementById('countdown-big');
 
   const p1Label = document.getElementById('p1-label');
   const p2Label = document.getElementById('p2-label');
@@ -257,6 +258,7 @@
     pendingMeteors: [],
     lockOn: { active: false, x: 0, y: 0, timer: 0 },
     turnTimer: TURN_TIME_LIMIT,
+    lastCountSec: 10,
     phaseWatchdog: 0,
     shotCooldown: 0,
     impactHold: { active: false, timer: 0, x: WORLD_W / 2, y: WORLD_H / 2, radius: 50 },
@@ -677,6 +679,7 @@
 
     state.phase = 'aim';
     state.turnTimer = TURN_TIME_LIMIT;
+    state.lastCountSec = TURN_TIME_LIMIT;
     state.phaseWatchdog = 0;
     updateHUD();
     showToast(`${STAGES[state.stageIndex].name} — P1のターン`, 2.0);
@@ -714,6 +717,7 @@
     state.charging = false;
     fireBtn.classList.remove('charging');
     state.turnTimer = TURN_TIME_LIMIT;
+    state.lastCountSec = TURN_TIME_LIMIT;
     state.phaseWatchdog = 0;
     state.projectiles = [];
     state.pendingShots = [];
@@ -740,6 +744,7 @@
     state.charging = false;
     fireBtn.classList.remove('charging');
     state.turnTimer = TURN_TIME_LIMIT;
+    state.lastCountSec = TURN_TIME_LIMIT;
     state.phaseWatchdog = 0;
     state.projectiles = [];
     state.pendingShots = [];
@@ -2315,19 +2320,35 @@
     let y = tip.y;
     let vx = tip.dirX * speed;
     let vy = tip.dirY * speed;
-    const dt = 0.045;
+    const dt = 0.04;
+    const maxSteps = 28; // Medium arc: ~2.5x longer than original, still requires real aiming skill!
 
-    for (let i = 0; i < 11; i++) {
+    ctx.save();
+    for (let i = 0; i < maxSteps; i++) {
       vx += state.wind * WIND_ACCEL * w.windMult * dt;
       vy += GRAVITY * dt;
       x += vx * dt;
       y += vy * dt;
-      const alpha = (1 - i / 11) * 0.85;
-      ctx.fillStyle = `rgba(255, 232, 163, ${alpha})`;
-      ctx.beginPath();
-      ctx.arc(x, y, 4.0 - i * 0.2, 0, Math.PI * 2);
-      ctx.fill();
+
+      if (x < -40 || x > WORLD_W + 40 || y > WORLD_H + 20) break;
+      if (i > 2 && isSolid(x, y)) break;
+
+      if (i % 2 === 0) {
+        const progress = i / maxSteps;
+        const alpha = (1 - progress) * 0.88;
+        const r = Math.max(2.2, 4.2 - progress * 1.9);
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(x, y, r + 1.0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffe66d';
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
+    ctx.restore();
   }
 
   // Ragnarok Online style popup numbers!
@@ -2605,12 +2626,30 @@
       : `${arrow}${Math.abs(state.wind).toFixed(1)}`;
 
     const active = state.tanks[state.turn];
+    const ceilSec = Math.max(0, Math.ceil(state.turnTimer));
     const showSec = (state.phase === 'aim' || state.phase === 'ai_wait')
-      ? ` ${Math.max(0, Math.ceil(state.turnTimer))}s`
+      ? ` ${ceilSec}s`
       : '';
     turnPill.textContent = `${active.name}のターン${showSec}`;
     turnPill.classList.toggle('p2', active.id === 1);
-    turnPill.classList.toggle('urgent', state.phase === 'aim' && state.turnTimer <= 3);
+    turnPill.classList.toggle('urgent', state.phase === 'aim' && ceilSec <= 5);
+
+    // Big arcade countdown overlay on screen when 5 seconds or fewer remain!
+    if (state.phase === 'aim' && !active.isAI && ceilSec <= 5 && ceilSec >= 1) {
+      countdownEl.classList.remove('hidden');
+      countdownEl.classList.toggle('danger', ceilSec <= 3);
+      if (state.lastCountSec !== ceilSec) {
+        state.lastCountSec = ceilSec;
+        countdownEl.textContent = String(ceilSec);
+        countdownEl.style.animation = 'none';
+        void countdownEl.offsetWidth; // trigger pop animation every second
+        countdownEl.style.animation = '';
+        audio.play(ceilSec <= 3 ? 'ui_charge_max' : 'ui_charge_tick');
+      }
+    } else {
+      countdownEl.classList.add('hidden');
+      if (ceilSec > 5) state.lastCountSec = ceilSec;
+    }
 
     fuelFill.style.width = `${(active.fuel / active.maxFuel) * 100}%`;
     angleVal.textContent = `${Math.round(active.angle)}°`;
@@ -2819,6 +2858,7 @@
     state.charging = false;
     fireBtn.classList.remove('charging');
     state.turnTimer = TURN_TIME_LIMIT;
+    state.lastCountSec = TURN_TIME_LIMIT;
     state.phaseWatchdog = 0;
     state.projectiles = [];
     state.pendingShots = [];

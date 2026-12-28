@@ -10,23 +10,14 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='36' fill='%23102338'/%3E%3Cpath d='M35 125h110l-12 22H47z' fill='%232e4057'/%3E%3Crect x='50' y='96' width='80' height='32' rx='10' fill='%23ff6b35'/%3E%3Cpath d='M95 102l48-34 8 11-48 34z' fill='%23ffd166'/%3E%3Ccircle cx='90' cy='96' r='22' fill='%23ff8855'/%3E%3C/svg%3E" />
   <title>POTRIS Mobile</title>
-  <link rel="stylesheet" href="style.css?v=20261228x" />
+  <link rel="stylesheet" href="style.css?v=20261229c" />
 </head>
 <body>
   <div id="app">
     <!-- Top HUD -->
     <header id="hud" class="hud hidden">
-      <div class="hud-side hud-p1">
-        <div class="player-badge">
-          <span class="dot p1-dot"></span>
-          <span id="p1-label">P1</span>
-          <span id="p1-hp-text" class="hp-text">1000</span>
-          <span id="p1-status" class="status-tag hidden"></span>
-        </div>
-        <div class="hp-bar"><div id="p1-hp-fill" class="hp-fill p1-fill"></div></div>
-      </div>
-
-      <div class="hud-center">
+      <div id="hud-players" class="hud-players"></div>
+      <div class="hud-meta-row">
         <div class="wind-box">
           <span class="wind-label">WIND</span>
           <div class="wind-gauge">
@@ -36,24 +27,13 @@
           <span id="wind-value" class="wind-value">0</span>
         </div>
         <div id="turn-pill" class="turn-pill">P1のターン</div>
-      </div>
-
-      <div class="hud-side hud-p2">
-        <div class="player-badge right">
-          <span id="p2-status" class="status-tag hidden"></span>
-          <span id="p2-hp-text" class="hp-text">1000</span>
-          <span id="p2-label">CPU</span>
-          <span class="dot p2-dot"></span>
+        <div class="hud-actions">
+          <button id="btn-sound-panel" class="icon-btn" title="BGM/SE" aria-label="BGMとSE">🎵</button>
+          <button id="btn-cam" class="icon-btn" title="カメラ切替" aria-label="カメラ切替">ズーム</button>
+          <button id="btn-mute" class="icon-btn" title="音切替" aria-label="音切替">🔊</button>
+          <button id="btn-refresh-hud" class="icon-btn" title="キャッシュ削除して更新" aria-label="キャッシュ削除">🔄</button>
+          <button id="btn-menu" class="icon-btn" title="メニュー" aria-label="メニュー">≡</button>
         </div>
-        <div class="hp-bar"><div id="p2-hp-fill" class="hp-fill p2-fill"></div></div>
-      </div>
-
-      <div class="hud-actions">
-        <button id="btn-sound-panel" class="icon-btn" title="BGM/SE" aria-label="BGMとSE">🎵</button>
-        <button id="btn-cam" class="icon-btn" title="カメラ切替" aria-label="カメラ切替">ズーム</button>
-        <button id="btn-mute" class="icon-btn" title="音切替" aria-label="音切替">🔊</button>
-        <button id="btn-refresh-hud" class="icon-btn" title="キャッシュ削除して更新" aria-label="キャッシュ削除">🔄</button>
-        <button id="btn-menu" class="icon-btn" title="メニュー" aria-label="メニュー">≡</button>
       </div>
     </header>
 
@@ -129,7 +109,17 @@
           <div class="option-label">モード</div>
           <div class="seg-row" id="mode-select">
             <button class="seg-btn active" data-mode="cpu">1P vs CPU</button>
-            <button class="seg-btn" data-mode="pvp">2P 交代対戦</button>
+            <button class="seg-btn" data-mode="pvp">交代対戦</button>
+          </div>
+        </div>
+
+        <div class="option-block">
+          <div class="option-label">対戦人数</div>
+          <div class="seg-row" id="count-select">
+            <button class="seg-btn active" data-count="2">2人</button>
+            <button class="seg-btn" data-count="3">3人</button>
+            <button class="seg-btn" data-count="4">4人</button>
+            <button class="seg-btn" data-count="5">5人</button>
           </div>
         </div>
 
@@ -248,7 +238,7 @@
     </div>
   </div>
 
-  <script src="audio.js?v=20261228x"></script>
-  <script src="game.js?v=20261228x"></script>
+  <script src="audio.js?v=20261229c"></script>
+  <script src="game.js?v=20261229c"></script>
 </body>
 </html>

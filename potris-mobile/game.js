@@ -1,15 +1,15 @@
 (() => {
   'use strict';
 
-  const WORLD_W = 1600;
-  const WORLD_H = 820;
+  const WORLD_W = 2400; // 1.5x larger map for epic up-to-5-player battles!
+  const WORLD_H = 1230;
   const GRAVITY = 520;
   const WIND_ACCEL = 32;
   const MAX_WIND = 10;
-  const MAX_POWER_SPEED = 940;
+  const MAX_POWER_SPEED = 1180;
   const MIN_POWER_SPEED = 140;
   const MAX_CLIMB = 10;
-  const MOVE_SPEED = 96;
+  const MOVE_SPEED = 115;
   const TURN_TIME_LIMIT = 20;
 
   const { engine: audio, BGM_TRACKS, SFX_CATALOG } = window.PotrisAudio;
@@ -20,7 +20,7 @@
       id: 'cannon',
       name: 'キャノン',
       hp: 1000,
-      fuel: 100,
+      fuel: 120,
       color: '#ff6b35',
       colorAlt: '#2ec4b6',
       trim: '#ffd166',
@@ -33,7 +33,7 @@
       id: 'multi',
       name: 'マルチ',
       hp: 900,
-      fuel: 120,
+      fuel: 144,
       color: '#ff9f1c',
       colorAlt: '#4cc9f0',
       trim: '#cbf3f0',
@@ -46,7 +46,7 @@
       id: 'digger',
       name: 'ディガー',
       hp: 950,
-      fuel: 108,
+      fuel: 130,
       color: '#e76f51',
       colorAlt: '#00b4d8',
       trim: '#a8dadc',
@@ -87,18 +87,18 @@
         sfxShot: 'shot_giant', sfxExp: 'item_giant'
       }
     },
-    duck: {
-      id: 'duck',
-      name: 'アヒル爆弾',
-      short: 'アヒル弾',
-      icon: '🦆',
-      color: '#ffd166',
+    shuffle: {
+      id: 'shuffle',
+      name: 'シャッフル弾',
+      short: '全員入替',
+      icon: '🔀',
+      color: '#38bdf8',
       instant: false,
       weapon: {
-        name: 'アヒル爆弾', shape: 'duck', damage: 340, radius: 66, splash: 90,
-        speedMult: 0.96, windMult: 0.95, count: 1, split: false, bounces: 2,
-        color: '#ffd166', trail: '#fff3b0', knockback: 260,
-        sfxShot: 'shot_duck', sfxExp: 'exp_duck'
+        name: 'シャッフル弾', shape: 'shuffle', damage: 80, radius: 42, splash: 80,
+        speedMult: 1.0, windMult: 0.78, count: 1, split: false, effect: 'shuffle',
+        color: '#38bdf8', trail: '#f472b6', knockback: 90,
+        sfxShot: 'fx_ufo', sfxExp: 'fx_ufo'
       }
     },
     meteor: {
@@ -208,14 +208,8 @@
   const toastEl = document.getElementById('toast');
   const countdownEl = document.getElementById('countdown-big');
 
-  const p1Label = document.getElementById('p1-label');
-  const p2Label = document.getElementById('p2-label');
-  const p1HpText = document.getElementById('p1-hp-text');
-  const p2HpText = document.getElementById('p2-hp-text');
-  const p1HpFill = document.getElementById('p1-hp-fill');
-  const p2HpFill = document.getElementById('p2-hp-fill');
-  const p1Status = document.getElementById('p1-status');
-  const p2Status = document.getElementById('p2-status');
+  const hudPlayersEl = document.getElementById('hud-players');
+  const PLAYER_COLORS = ['#ff6b35', '#2ec4b6', '#ffd166', '#f72585', '#06d6a0'];
   const windFill = document.getElementById('wind-fill');
   const windValue = document.getElementById('wind-value');
   const turnPill = document.getElementById('turn-pill');
@@ -248,6 +242,7 @@
   })();
   const settings = {
     mode: 'cpu',
+    playerCount: 2,
     diff: ['very_easy', 'easy', 'normal', 'hard'].includes(savedDiff) ? savedDiff : 'easy',
     tank: 'cannon',
     stage: 0,
@@ -271,6 +266,7 @@
     pendingShots: [],
     pendingMeteors: [],
     lockOn: { active: false, x: 0, y: 0, timer: 0 },
+    screenKO: null,
     turnTimer: TURN_TIME_LIMIT,
     lastCountSec: 10,
     phaseWatchdog: 0,
@@ -377,14 +373,14 @@
         const envelope = 0.65 + 0.55 * Math.exp(-Math.pow((nx - 0.48) / 0.34, 2));
         h = 575 - (Math.pow(r1, 1.35) * 180 + Math.pow(r2, 1.5) * 95 + r3 * 36 + r4 * 12) * envelope;
       }
-      heights[x] = Math.max(195, Math.min(690, h));
+      heights[x] = Math.max(195, Math.min(690, h)) * 1.5;
     }
 
     const bottomHeights = new Float32Array(WORLD_W);
     for (let x = 0; x < WORLD_W; x++) {
       const nx = x / WORLD_W;
       const edgeFade = Math.min(1, nx / 0.08, (1 - nx) / 0.08);
-      bottomHeights[x] = 685 + Math.sin(nx * Math.PI * 6 + p3) * 18 + (1 - edgeFade) * -120;
+      bottomHeights[x] = (685 + Math.sin(nx * Math.PI * 6 + p3) * 18 + (1 - edgeFade) * -120) * 1.5;
     }
 
     tCtx.save();
@@ -396,7 +392,7 @@
     tCtx.closePath();
     tCtx.clip();
 
-    const grad = tCtx.createLinearGradient(0, 220, 0, 740);
+    const grad = tCtx.createLinearGradient(0, 320, 0, 1110);
     grad.addColorStop(0, st.midColor);
     grad.addColorStop(0.55, st.deepColor);
     grad.addColorStop(1, st.edgeColor);
@@ -405,24 +401,24 @@
 
     // Geological strata
     tCtx.fillStyle = 'rgba(255,255,255,0.06)';
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 7; i++) {
       tCtx.beginPath();
-      const base = 360 + i * 52;
+      const base = 540 + i * 76;
       tCtx.moveTo(0, base);
-      for (let x = 0; x <= WORLD_W; x += 40) {
-        tCtx.lineTo(x, base + Math.sin(x * 0.012 + i + p1) * 16);
+      for (let x = 0; x <= WORLD_W; x += 48) {
+        tCtx.lineTo(x, base + Math.sin(x * 0.009 + i + p1) * 22);
       }
-      tCtx.lineTo(WORLD_W, base + 20);
-      tCtx.lineTo(0, base + 20);
+      tCtx.lineTo(WORLD_W, base + 28);
+      tCtx.lineTo(0, base + 28);
       tCtx.closePath();
       tCtx.fill();
     }
 
     // Pebbles & texture
     tCtx.fillStyle = 'rgba(0,0,0,0.16)';
-    for (let i = 0; i < 280; i++) {
+    for (let i = 0; i < 420; i++) {
       tCtx.beginPath();
-      tCtx.arc(Math.random() * WORLD_W, 250 + Math.random() * 450, 2 + Math.random() * 5, 0, Math.PI * 2);
+      tCtx.arc(Math.random() * WORLD_W, 380 + Math.random() * 680, 2 + Math.random() * 6, 0, Math.PI * 2);
       tCtx.fill();
     }
 
@@ -555,7 +551,7 @@
       name,
       isAI,
       type: def,
-      color: id === 0 ? def.color : def.colorAlt,
+      color: PLAYER_COLORS[id % PLAYER_COLORS.length],
       x,
       y: findSurfaceY(x) - 2,
       vx: 0,
@@ -683,16 +679,22 @@
     buildTerrain(state.stageIndex);
     initAmbient(state.stageIndex);
 
-    const p1x = 220 + Math.random() * 140;
-    const p2x = WORLD_W - (220 + Math.random() * 140);
-    const enemyTypeKeys = Object.keys(TANK_TYPES);
-    const p2Type = settings.mode === 'cpu'
-      ? enemyTypeKeys[Math.floor(Math.random() * enemyTypeKeys.length)]
-      : settings.tank;
+    const count = Math.max(2, Math.min(5, settings.playerCount || 2));
+    const typeKeys = Object.keys(TANK_TYPES);
+    const margin = 150;
+    const span = WORLD_W - margin * 2;
+    state.tanks = [];
 
-    const p1 = createTank(0, p1x, 1, settings.tank, false, 'P1');
-    const p2 = createTank(1, p2x, -1, p2Type, settings.mode === 'cpu', settings.mode === 'cpu' ? 'CPU' : 'P2');
-    state.tanks = [p1, p2];
+    for (let i = 0; i < count; i++) {
+      const baseX = count === 1 ? WORLD_W / 2 : margin + (span * i) / (count - 1);
+      const x = Math.max(110, Math.min(WORLD_W - 110, baseX + (Math.random() - 0.5) * 60));
+      const facing = x < WORLD_W / 2 ? 1 : -1;
+      const isAI = settings.mode === 'cpu' && i > 0;
+      const tKey = i === 0 ? settings.tank : typeKeys[(i + Math.floor(Math.random() * typeKeys.length)) % typeKeys.length];
+      const name = isAI ? `CPU${i}` : `P${i + 1}`;
+      state.tanks.push(createTank(i, x, facing, tKey, isAI, name));
+    }
+
     state.turn = 0;
     state.projectiles = [];
     state.crates = [];
@@ -717,8 +719,23 @@
     // Drop an initial crate right away so Mario-Kart item excitement starts turn 1!
     spawnItemCrate(WORLD_W * 0.5 + (Math.random() - 0.5) * 260);
 
-    p1Label.textContent = `P1 (${p1.type.name})`;
-    p2Label.textContent = `${p2.name} (${p2.type.name})`;
+    // Build dynamic HUD player cards for 2/3/4 players
+    hudPlayersEl.innerHTML = '';
+    state.tanks.forEach((t) => {
+      const card = document.createElement('div');
+      card.className = 'hud-pcard';
+      card.id = `hud-pcard-${t.id}`;
+      card.innerHTML = `
+        <div class="player-badge">
+          <span class="dot" style="background:${t.color};box-shadow:0 0 8px ${t.color}"></span>
+          <span>${t.name}</span>
+          <span id="p-hp-text-${t.id}" class="hp-text">${t.hp}</span>
+          <span id="p-status-${t.id}" class="status-tag hidden"></span>
+        </div>
+        <div class="hp-bar"><div id="p-hp-fill-${t.id}" class="hp-fill" style="background:${t.color}"></div></div>
+      `;
+      hudPlayersEl.appendChild(card);
+    });
 
     menuOverlay.classList.add('hidden');
     resultOverlay.classList.add('hidden');
@@ -744,7 +761,11 @@
       return;
     }
 
-    state.turn = (state.turn + 1) % state.tanks.length;
+    // Advance turn skipping defeated players
+    for (let step = 0; step < state.tanks.length; step++) {
+      state.turn = (state.turn + 1) % state.tanks.length;
+      if (state.tanks[state.turn].alive) break;
+    }
     state.turnCount++;
     const active = state.tanks[state.turn];
     active.fuel = active.maxFuel;
@@ -780,9 +801,11 @@
     if (active.isAI) {
       state.phase = 'ai_wait';
       state.aiTimer = 0.85;
-      state.aiPlan = planAIShot(active, state.tanks[0]);
+      const targets = state.tanks.filter((t) => t.alive && t.id !== active.id);
+      const target = targets[Math.floor(Math.random() * targets.length)] || state.tanks[0];
+      state.aiPlan = planAIShot(active, target);
       audio.play('fx_turn_p2');
-      showToast('CPUが狙いを定めている…', 1.4);
+      showToast(`${active.name}が狙いを定めている…`, 1.4);
     } else {
       state.phase = 'aim';
       state.camMode = state.userCamPref;
@@ -805,27 +828,23 @@
     state.pendingMeteors = [];
     state.impactHold.active = false;
     state.lockOn.active = false;
-    const p1 = state.tanks[0];
-    const p2 = state.tanks[1];
+    const alive = state.tanks.filter((t) => t.alive);
     const title = document.getElementById('result-title');
     const kicker = document.getElementById('result-kicker');
     const desc = document.getElementById('result-desc');
 
-    if (!p1.alive && !p2.alive) {
+    if (alive.length === 0) {
       kicker.textContent = 'DRAW';
       title.textContent = '引き分け！';
-      desc.textContent = '両機とも戦闘不能になった';
+      desc.textContent = '全機戦闘不能になった';
       audio.play('fx_draw');
-    } else if (p1.alive) {
-      kicker.textContent = 'VICTORY';
-      title.textContent = 'P1 の勝利！';
-      desc.textContent = p2.y > WORLD_H - 10 ? '敵戦車を場外へ落下させた！' : `敵戦車を撃破！（残りHP ${Math.ceil(p1.hp)}）`;
-      audio.play('fx_win');
     } else {
-      kicker.textContent = settings.mode === 'cpu' ? 'DEFEAT' : 'VICTORY';
-      title.textContent = `${p2.name} の勝利！`;
-      desc.textContent = p1.y > WORLD_H - 10 ? 'P1が海へ落下した…' : `残りHP ${Math.ceil(p2.hp)}`;
-      audio.play(settings.mode === 'cpu' ? 'fx_lose' : 'fx_win');
+      const winner = alive[0];
+      const playerWon = !winner.isAI && winner.id === 0;
+      kicker.textContent = (settings.mode === 'cpu' && winner.isAI) ? 'DEFEAT' : 'VICTORY';
+      title.textContent = `${winner.name} の勝利！`;
+      desc.textContent = `${winner.type.name} / 残りHP ${Math.ceil(winner.hp)}`;
+      audio.play(playerWon || settings.mode !== 'cpu' ? 'fx_win' : 'fx_lose');
     }
     resultOverlay.classList.remove('hidden');
   }
@@ -1152,6 +1171,7 @@
     }
 
     // Damage & knockback tanks (larger hitbox if GIANT!)
+    let hitOtherTank = false;
     for (const tank of state.tanks) {
       if (!tank.alive) continue;
       const hitCenterY = tank.y - 14 * tank.scale;
@@ -1160,6 +1180,7 @@
       const dist = Math.hypot(dx, dy);
       const effectiveSplash = w.splash + 20 * tank.scale;
       if (dist <= effectiveSplash) {
+        if (tank.id !== ownerId) hitOtherTank = true;
         const factor = Math.max(0.2, 1 - dist / (effectiveSplash + 12));
         const giantMult = tank.giantTurns > 0 ? 1.25 : 1.0;
         const isCrit = factor > 0.84;
@@ -1176,6 +1197,10 @@
         if (isCrit) {
           spawnRONumber(tank.x, tank.y - 78 * tank.scale, 'CRITICAL!!', 'label');
         }
+        // Pinpoint direct hit -> Smash-Bros Screen KO glass-crack slam!
+        if (factor > 0.89 && dmg >= 45) {
+          triggerScreenKO(tank, dmg);
+        }
 
         // Giant gag effect! (MASSIVE 4.5x target for 3 turns!)
         if (w.effect === 'giant') {
@@ -1191,7 +1216,88 @@
         }
       }
     }
+
+    // Trigger Shuffle ONLY when the shot actually hits someone other than the shooter!
+    if (w.effect === 'shuffle') {
+      if (hitOtherTank) {
+        const aliveTanks = state.tanks.filter((t) => t.alive);
+        if (aliveTanks.length >= 2) {
+          const spots = aliveTanks.map((t) => ({ x: t.x, y: t.y, facing: t.facing }));
+          for (let tries = 0; tries < 8; tries++) {
+            for (let i = spots.length - 1; i > 0; i--) {
+              const j = Math.floor(Math.random() * (i + 1));
+              const tmp = spots[i]; spots[i] = spots[j]; spots[j] = tmp;
+            }
+            if (aliveTanks.every((t, idx) => Math.abs(spots[idx].x - t.x) > 40)) break;
+          }
+          aliveTanks.forEach((t, idx) => {
+            for (let k = 0; k < 14; k++) {
+              const a = Math.random() * Math.PI * 2;
+              const spd = 60 + Math.random() * 140;
+              state.particles.push({
+                x: t.x, y: t.y - 16, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
+                life: 0.45, maxLife: 0.45, size: 4 + Math.random() * 4, color: k % 2 === 0 ? '#38bdf8' : '#f472b6'
+              });
+            }
+            t.x = spots[idx].x;
+            t.y = spots[idx].y - 6;
+            t.facing = spots[idx].facing;
+            t.vx = 0;
+            t.vy = 0;
+            t.onGround = false;
+            for (let k = 0; k < 14; k++) {
+              const a = Math.random() * Math.PI * 2;
+              const spd = 60 + Math.random() * 140;
+              state.particles.push({
+                x: t.x, y: t.y - 16, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
+                life: 0.45, maxLife: 0.45, size: 4 + Math.random() * 4, color: k % 2 === 0 ? '#ffd166' : '#38bdf8'
+              });
+            }
+            spawnRONumber(t.x, t.y - 52, 'WARP!', 'giant');
+          });
+          audio.play('fx_ufo');
+          showToast('🔀 全員の場所が入れ替わった！！', 2.4);
+        }
+      } else {
+        showToast('シャッフル失敗…（相手に当てると発動！）', 1.6);
+      }
+    }
     updateHUD();
+  }
+
+  // Smash-Bros style Screen KO overlay when a pinpoint direct hit lands!
+  function triggerScreenKO(tank, dmg) {
+    if (state.screenKO && state.screenKO.t < 0.8) return;
+    const cracks = [];
+    const spokes = 11;
+    for (let i = 0; i < spokes; i++) {
+      const ang = (i / spokes) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+      const segs = [];
+      let r = 0;
+      let a = ang;
+      for (let s = 0; s < 5; s++) {
+        r += 38 + Math.random() * 58;
+        a += (Math.random() - 0.5) * 0.34;
+        segs.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+      }
+      cracks.push(segs);
+    }
+    state.screenKO = {
+      t: 0,
+      dur: 1.65,
+      color: tank.color,
+      name: tank.name,
+      dmg,
+      cracked: false,
+      cracks
+    };
+    state.impactHold = {
+      active: true,
+      timer: Math.max(state.impactHold.timer, 1.85),
+      x: tank.x,
+      y: tank.y,
+      radius: 65
+    };
   }
 
   function spawnDeathBoom(x, y) {
@@ -1491,6 +1597,22 @@
     if (state.lockOn.active) {
       state.lockOn.timer -= dt;
       if (state.lockOn.timer <= 0) state.lockOn.active = false;
+    }
+
+    // Screen KO (pinpoint slam into glass!) animation
+    if (state.screenKO) {
+      const ko = state.screenKO;
+      ko.t += dt;
+      if (!ko.cracked && ko.t >= 0.38) {
+        ko.cracked = true;
+        audio.play('exp_ice');
+        audio.play('exp_metal');
+        state.shake = Math.max(state.shake, 36);
+        state.screenFlash = Math.max(state.screenFlash, 0.52);
+      }
+      if (ko.t >= ko.dur) {
+        state.screenKO = null;
+      }
     }
 
     // Pending meteor / HQ-9 vertical missile rain-down barrage
@@ -2375,6 +2497,23 @@
       ctx.beginPath();
       ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
       ctx.fill();
+    } else if (shape === 'shuffle') {
+      // Spinning neon warp-portal orb for 全員入替弾!
+      ctx.rotate(p.spin * 1.4);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 11, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#f472b6';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 14, 5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(0, 0, 5, 0, Math.PI * 2);
+      ctx.fill();
     } else if (shape === 'duck') {
       // Cute yellow rubber ducky!
       ctx.rotate(-ang + Math.sin(p.spin * 0.6) * 0.35);
@@ -2723,22 +2862,151 @@
       ctx.fillRect(0, 0, state.viewW, state.viewH);
     }
 
+    // Smash-Bros style Screen KO close-up & cracked glass overlay!
+    if (state.screenKO) {
+      const ko = state.screenKO;
+      const cx = state.viewW / 2;
+      const cy = state.viewH / 2;
+      let sc = 1;
+      let rot = 0;
+      let squashX = 1;
+      let squashY = 1;
+      let alpha = 1;
+
+      if (ko.t < 0.38) {
+        // Phase 1: zoom straight toward the viewer!
+        const p = ko.t / 0.38;
+        sc = 0.8 + Math.pow(p, 1.8) * 5.4;
+        rot = p * Math.PI * 2.2;
+      } else if (ko.t < 1.05) {
+        // Phase 2: slammed flat against the screen glass!
+        const p = (ko.t - 0.38) / 0.67;
+        sc = 6.2 - p * 0.35;
+        rot = Math.PI * 2.2 + Math.sin(p * 26) * 0.06;
+        squashX = 1.12 - p * 0.08;
+        squashY = 0.88 + p * 0.08;
+      } else {
+        // Phase 3: bounce back toward the battlefield!
+        const p = (ko.t - 1.05) / 0.60;
+        sc = 5.85 * Math.pow(1 - p, 1.35) + 0.3;
+        rot = Math.PI * 2.2 - p * Math.PI * 2.8;
+        alpha = Math.max(0, 1 - p * 1.15);
+      }
+
+      // Draw close-up spinning/squashed tank hitting the glass
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(cx, cy);
+      ctx.rotate(rot);
+      ctx.scale(sc * squashX, sc * squashY);
+
+      // Treads
+      ctx.fillStyle = '#1f2933';
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 1.2;
+      roundRect(ctx, -22, -8, 44, 11, 5);
+      ctx.fill(); ctx.stroke();
+
+      // Armored hull
+      ctx.fillStyle = ko.color;
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.4;
+      roundRect(ctx, -18, -17, 36, 11, 4);
+      ctx.fill(); ctx.stroke();
+
+      // Turret dome
+      ctx.beginPath();
+      ctx.arc(0, -16, 10, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+
+      // Comical X_X dizzy eyes!
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-6, -15); ctx.lineTo(-2, -11); ctx.moveTo(-2, -15); ctx.lineTo(-6, -11);
+      ctx.moveTo(2, -15); ctx.lineTo(6, -11); ctx.moveTo(6, -15); ctx.lineTo(2, -11);
+      ctx.stroke();
+
+      ctx.restore();
+
+      // Cracked glass spiderweb lines on impact!
+      if (ko.cracked) {
+        const crackAlpha = ko.t < 1.1 ? 0.92 : Math.max(0, 1 - (ko.t - 1.1) / 0.55);
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.globalAlpha = crackAlpha;
+
+        // Subtle white glass sheen flash around crack center
+        const gg = ctx.createRadialGradient(0, 0, 8, 0, 0, 220);
+        gg.addColorStop(0, 'rgba(255,255,255,0.45)');
+        gg.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = gg;
+        ctx.beginPath();
+        ctx.arc(0, 0, 220, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Shadow under crack
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+        ctx.lineWidth = 4.5;
+        for (const segs of ko.cracks) {
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          for (const pt of segs) ctx.lineTo(pt.x, pt.y);
+          ctx.stroke();
+        }
+        // Bright crisp white crack lines
+        ctx.strokeStyle = 'rgba(248, 250, 252, 0.95)';
+        ctx.lineWidth = 2.0;
+        for (const segs of ko.cracks) {
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          for (const pt of segs) ctx.lineTo(pt.x, pt.y);
+          ctx.stroke();
+        }
+
+        // Giant RO-style damage callout right on the cracked glass!
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = '900 32px -apple-system, sans-serif';
+        ctx.strokeStyle = '#450a0a';
+        ctx.lineWidth = 7;
+        ctx.strokeText('DIRECT HIT!!', 0, -90);
+        ctx.fillStyle = '#ffe066';
+        ctx.fillText('DIRECT HIT!!', 0, -90);
+
+        ctx.font = '900 54px -apple-system, sans-serif';
+        ctx.strokeStyle = '#450a0a';
+        ctx.lineWidth = 9;
+        ctx.strokeText(`-${ko.dmg}`, 0, 88);
+        ctx.fillStyle = '#ff4d6d';
+        ctx.fillText(`-${ko.dmg}`, 0, 88);
+
+        ctx.restore();
+      }
+    }
+
     ctx.restore();
   }
 
   function updateHUD() {
     if (state.tanks.length < 2) return;
-    const p1 = state.tanks[0];
-    const p2 = state.tanks[1];
-    p1HpText.textContent = Math.ceil(p1.hp);
-    p2HpText.textContent = Math.ceil(p2.hp);
-    p1HpFill.style.width = `${(p1.hp / p1.maxHp) * 100}%`;
-    p2HpFill.style.width = `${(p2.hp / p2.maxHp) * 100}%`;
-
-    p1Status.classList.toggle('hidden', p1.giantTurns <= 0);
-    if (p1.giantTurns > 0) p1Status.textContent = `巨大${p1.giantTurns}`;
-    p2Status.classList.toggle('hidden', p2.giantTurns <= 0);
-    if (p2.giantTurns > 0) p2Status.textContent = `巨大${p2.giantTurns}`;
+    for (const t of state.tanks) {
+      const hpText = document.getElementById(`p-hp-text-${t.id}`);
+      const hpFill = document.getElementById(`p-hp-fill-${t.id}`);
+      const statusEl = document.getElementById(`p-status-${t.id}`);
+      const cardEl = document.getElementById(`hud-pcard-${t.id}`);
+      if (hpText) hpText.textContent = Math.ceil(t.hp);
+      if (hpFill) hpFill.style.width = `${(t.hp / t.maxHp) * 100}%`;
+      if (statusEl) {
+        statusEl.classList.toggle('hidden', t.giantTurns <= 0);
+        if (t.giantTurns > 0) statusEl.textContent = `巨大${t.giantTurns}`;
+      }
+      if (cardEl) {
+        cardEl.classList.toggle('active', t.id === state.turn && t.alive);
+        cardEl.classList.toggle('dead', !t.alive);
+      }
+    }
 
     const pct = (state.wind / MAX_WIND) * 50;
     if (pct >= 0) { windFill.style.left = '50%'; windFill.style.width = `${pct}%`; }
@@ -3118,6 +3386,7 @@
     settings.mode = v;
     document.getElementById('diff-block').classList.toggle('hidden', v !== 'cpu');
   });
+  bindSeg('count-select', 'count', (v) => { settings.playerCount = Number(v); });
   bindSeg('diff-select', 'diff', (v) => {
     settings.diff = v;
     try { localStorage.setItem('potris_diff', v); } catch (_) {}

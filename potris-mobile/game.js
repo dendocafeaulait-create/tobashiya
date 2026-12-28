@@ -679,6 +679,8 @@
     resizeCanvas();
 
     state.phase = 'aim';
+    state.camMode = state.userCamPref;
+    camBtn.textContent = state.camMode === 'overview' ? 'ズーム' : '全体';
     state.turnTimer = TURN_TIME_LIMIT;
     state.lastCountSec = TURN_TIME_LIMIT;
     state.phaseWatchdog = 0;
@@ -734,6 +736,8 @@
       showToast('CPUが狙いを定めている…', 1.4);
     } else {
       state.phase = 'aim';
+      state.camMode = state.userCamPref;
+      camBtn.textContent = state.camMode === 'overview' ? 'ズーム' : '全体';
       audio.play(active.id === 0 ? 'fx_turn_p1' : 'fx_turn_p2');
       showToast(`${active.name}のターン`, 1.4);
     }
@@ -829,8 +833,9 @@
           offsetRad: (spreadDeg * Math.PI) / 180
         });
       }
-      state.camMode = state.userCamPref;
-      camBtn.textContent = state.camMode === 'overview' ? 'ズーム' : '全体';
+      // Always zoom-follow the projectile when fired!
+      state.camMode = 'follow';
+      camBtn.textContent = '全体';
     } else {
       const gap = w.shotGap || 0.22;
       const mid = (w.count - 1) / 2;
@@ -845,8 +850,9 @@
           offsetRad: (offsetDeg * Math.PI) / 180
         });
       }
-      state.camMode = state.userCamPref;
-      camBtn.textContent = state.camMode === 'overview' ? 'ズーム' : '全体';
+      // Always zoom-follow the projectile when fired!
+      state.camMode = 'follow';
+      camBtn.textContent = '全体';
     }
 
     if (isItem) {

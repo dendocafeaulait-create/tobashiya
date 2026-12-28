@@ -114,6 +114,20 @@
         sfxShot: 'shot_meteor', sfxExp: 'exp_big'
       }
     },
+    multi9: {
+      id: 'multi9',
+      name: 'マルチミサイル9発',
+      short: '9発ミサイル',
+      icon: '💥',
+      color: '#38bdf8',
+      instant: false,
+      weapon: {
+        name: 'マルチミサイル9発', shape: 'missile', damage: 95, radius: 30, splash: 50,
+        speedMult: 1.04, windMult: 0.8, count: 9, shotGap: 0.10, spreadDeg: 1.8, split: false,
+        color: '#38bdf8', trail: '#e0f2fe', knockback: 95,
+        sfxShot: 'shot_multi', sfxExp: 'exp_small'
+      }
+    },
     heal: {
       id: 'heal',
       name: 'ミラクル回復',
@@ -761,8 +775,18 @@
     const tip = getBarrelTip(tank);
     const speed = (MIN_POWER_SPEED + (tank.power / 100) * (MAX_POWER_SPEED - MIN_POWER_SPEED)) * w.speedMult;
 
+    const gap = w.shotGap || 0.22;
+    const mid = (w.count - 1) / 2;
     for (let i = 0; i < w.count; i++) {
-      state.pendingShots.push({ delay: i * 0.22, ownerId: tank.id, weapon: w, speed });
+      const offsetDeg = w.spreadDeg ? (i - mid) * w.spreadDeg : 0;
+      const spdVar = w.count >= 5 ? (0.94 + (i / Math.max(1, w.count - 1)) * 0.12) : 1.0;
+      state.pendingShots.push({
+        delay: i * gap,
+        ownerId: tank.id,
+        weapon: w,
+        speed: speed * spdVar,
+        offsetRad: (offsetDeg * Math.PI) / 180
+      });
     }
 
     if (isItem) {
@@ -777,20 +801,21 @@
     updateHUD();
   }
 
-  function spawnProjectile(ownerId, w, speed) {
+  function spawnProjectile(ownerId, w, speed, offsetRad = 0) {
     const tank = state.tanks[ownerId];
     if (!tank || !tank.alive) return;
     const tip = getBarrelTip(tank);
     tank.recoil = 1.0;
     audio.play(w.sfxShot || 'shot_cannon');
 
+    const baseAng = Math.atan2(tip.dirY, tip.dirX) + offsetRad;
     state.projectiles.push({
       ownerId,
       weapon: w,
       x: tip.x,
       y: tip.y,
-      vx: tip.dirX * speed,
-      vy: tip.dirY * speed,
+      vx: Math.cos(baseAng) * speed,
+      vy: Math.sin(baseAng) * speed,
       age: 0,
       bouncesLeft: w.bounces || 0,
       hasSplit: false,
@@ -829,9 +854,9 @@
     const isBig = w.radius >= 55;
     const isMega = w.radius >= 75;
     audio.play(w.sfxExp || (isBig ? 'exp_big' : 'exp_medium'));
-    state.shake = Math.min(26, Math.max(state.shake, isMega ? 22 : isBig ? 15 : 10));
-    state.screenFlash = isMega ? 0.52 : isBig ? 0.32 : 0.18;
-    state.hitStop = isMega ? 0.065 : isBig ? 0.04 : 0.02;
+    state.shake = Math.min(44, Math.max(state.shake, isMega ? 40 : isBig ? 28 : 19));
+    state.screenFlash = isMega ? 0.62 : isBig ? 0.40 : 0.24;
+    state.hitStop = isMega ? 0.075 : isBig ? 0.048 : 0.025;
 
     // Lock impact camera so player clearly sees where the shot landed!
     state.impactHold = {
@@ -986,8 +1011,8 @@
 
   function spawnDeathBoom(x, y) {
     audio.play('exp_mega');
-    state.shake = 26;
-    state.screenFlash = 0.6;
+    state.shake = 46;
+    state.screenFlash = 0.68;
     for (let i = 0; i < 65; i++) {
       const a = Math.random() * Math.PI * 2;
       const spd = 80 + Math.random() * 340;
@@ -1209,7 +1234,7 @@
     state.cam.x += (state.camTarget.x - state.cam.x) * lerp;
     state.cam.y += (state.camTarget.y - state.cam.y) * lerp;
     state.cam.zoom += (state.camTarget.zoom - state.cam.zoom) * lerp;
-    state.shake = Math.max(0, state.shake - dt * 36);
+    state.shake = Math.max(0, state.shake - dt * 26);
     state.screenFlash = Math.max(0, state.screenFlash - dt * 2.4);
   }
 
@@ -1316,7 +1341,7 @@
         const next = state.pendingShots[0];
         if (state.shotCooldown >= next.delay) {
           state.pendingShots.shift();
-          spawnProjectile(next.ownerId, next.weapon, next.speed);
+          spawnProjectile(next.ownerId, next.weapon, next.speed, next.offsetRad || 0);
         }
       }
 
@@ -2058,10 +2083,12 @@
 
     drawBackground(st);
 
-    const sx = state.shake > 0 ? (Math.random() - 0.5) * state.shake : 0;
-    const sy = state.shake > 0 ? (Math.random() - 0.5) * state.shake : 0;
+    const sx = state.shake > 0 ? (Math.random() - 0.5) * state.shake * 1.45 : 0;
+    const sy = state.shake > 0 ? (Math.random() - 0.5) * state.shake * 1.45 : 0;
+    const srot = state.shake > 8 ? (Math.random() - 0.5) * (state.shake * 0.0014) : 0;
     ctx.save();
     ctx.translate(state.viewW / 2 + sx, state.viewH / 2 + sy);
+    ctx.rotate(srot);
     ctx.scale(state.cam.zoom, state.cam.zoom);
     ctx.translate(-state.cam.x, -state.cam.y);
 
@@ -2324,6 +2351,28 @@
       audio.setBgmMuted(!audio.bgmMuted);
       audio.play('ui_click');
     });
+
+    // BGM & SE volume sliders (persisted via localStorage)
+    const bgmSlider = document.getElementById('bgm-vol-slider');
+    const bgmText = document.getElementById('bgm-vol-text');
+    const sfxSlider = document.getElementById('sfx-vol-slider');
+    const sfxText = document.getElementById('sfx-vol-text');
+
+    bgmSlider.value = Math.round(audio.bgmVolume * 100);
+    bgmText.textContent = `${bgmSlider.value}%`;
+    sfxSlider.value = Math.round(audio.sfxVolume * 100);
+    sfxText.textContent = `${sfxSlider.value}%`;
+
+    bgmSlider.addEventListener('input', () => {
+      const pct = Number(bgmSlider.value);
+      bgmText.textContent = `${pct}%`;
+      audio.setBgmVolume(pct / 100);
+    });
+    sfxSlider.addEventListener('input', () => {
+      const pct = Number(sfxSlider.value);
+      sfxText.textContent = `${pct}%`;
+      audio.setSfxVolume(pct / 100);
+    });
   }
   initSoundGallery();
 
@@ -2536,4 +2585,22 @@
   document.addEventListener('touchmove', (e) => {
     if (!e.target.closest('.overlay')) e.preventDefault();
   }, { passive: false });
+
+  // Prevent iOS Safari double-tap zoom & stuck pinch-zoom
+  let lastTouchEnd = 0;
+  document.addEventListener('touchend', (e) => {
+    if (e.target.closest('.overlay')) return;
+    const now = Date.now();
+    if (now - lastTouchEnd <= 320) {
+      e.preventDefault();
+    }
+    lastTouchEnd = now;
+  }, { passive: false });
+
+  document.addEventListener('dblclick', (e) => {
+    if (!e.target.closest('.overlay')) e.preventDefault();
+  }, { passive: false });
+
+  document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
+  document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
 })();

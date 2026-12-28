@@ -140,6 +140,11 @@
       this.masterGain = null;
       this.bgmGain = null;
       this.sfxGain = null;
+      // Load saved volumes (default BGM gently balanced at 18%)
+      const savedBgm = parseFloat(localStorage.getItem('potris_bgm_vol'));
+      const savedSfx = parseFloat(localStorage.getItem('potris_sfx_vol'));
+      this.bgmVolume = Number.isFinite(savedBgm) ? Math.max(0, Math.min(1, savedBgm)) : 0.18;
+      this.sfxVolume = Number.isFinite(savedSfx) ? Math.max(0, Math.min(1, savedSfx)) : 0.90;
       // Optional real MP3 samples (e.g. from 効果音ラボ placed in ./sounds/<id>.mp3)
       this.sampleBuffers = new Map();
       this._preloadStarted = false;
@@ -182,8 +187,8 @@
         this.bgmGain = this.ctx.createGain();
         this.sfxGain = this.ctx.createGain();
         this.masterGain.gain.value = this.muted ? 0 : 0.95;
-        this.bgmGain.gain.value = this.bgmMuted ? 0 : 0.36;
-        this.sfxGain.gain.value = 0.95;
+        this.bgmGain.gain.value = this.bgmMuted ? 0 : this.bgmVolume;
+        this.sfxGain.gain.value = this.sfxVolume;
         this.bgmGain.connect(this.masterGain);
         this.sfxGain.connect(this.masterGain);
         this.masterGain.connect(this.ctx.destination);
@@ -221,10 +226,29 @@
     setBgmMuted(m) {
       this.bgmMuted = m;
       if (this.bgmGain && this.ctx) {
-        this.bgmGain.gain.setTargetAtTime(m ? 0 : 0.36, this.ctx.currentTime, 0.04);
+        this.bgmGain.gain.setTargetAtTime(m ? 0 : this.bgmVolume, this.ctx.currentTime, 0.04);
       }
       if (this.bgmAudio) {
         this.bgmAudio.muted = this.muted || m;
+      }
+    }
+
+    setBgmVolume(v) {
+      this.bgmVolume = Math.max(0, Math.min(1, v));
+      try { localStorage.setItem('potris_bgm_vol', String(this.bgmVolume)); } catch (_) {}
+      if (this.bgmGain && this.ctx && !this.bgmMuted) {
+        this.bgmGain.gain.setTargetAtTime(this.bgmVolume, this.ctx.currentTime, 0.03);
+      }
+      if (this.bgmAudio) {
+        this.bgmAudio.volume = this.bgmVolume;
+      }
+    }
+
+    setSfxVolume(v) {
+      this.sfxVolume = Math.max(0, Math.min(1, v));
+      try { localStorage.setItem('potris_sfx_vol', String(this.sfxVolume)); } catch (_) {}
+      if (this.sfxGain && this.ctx) {
+        this.sfxGain.gain.setTargetAtTime(this.sfxVolume, this.ctx.currentTime, 0.03);
       }
     }
 
@@ -244,7 +268,7 @@
       const el = new Audio(track.src);
       el.loop = true;
       el.preload = 'auto';
-      el.volume = 0.45;
+      el.volume = this.bgmVolume;
       el.muted = this.muted || this.bgmMuted;
       this.bgmAudio = el;
       el.play().catch(() => {});

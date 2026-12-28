@@ -19,6 +19,10 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+button, select {
+  touch-action: manipulation;
+}
+
 html, body {
   margin: 0;
   padding: 0;
@@ -683,6 +687,32 @@ html, body {
 .small-btn {
   padding: 6px 10px;
   font-size: 11px;
+}
+
+.vol-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.vol-label {
+  font-size: 11px;
+  color: var(--muted);
+  min-width: 96px;
+  white-space: nowrap;
+}
+
+.vol-label strong {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.vol-slider {
+  flex: 1;
+  accent-color: var(--p2);
+  height: 22px;
+  touch-action: pan-x;
 }
 
 .sound-cat-row {

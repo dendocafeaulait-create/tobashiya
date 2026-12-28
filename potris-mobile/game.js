@@ -217,7 +217,8 @@
     mode: 'cpu',
     diff: 'normal',
     tank: 'cannon',
-    stage: 0
+    stage: 0,
+    windMode: 'gentle' // 'gentle' | 'none'
   };
 
   const state = {
@@ -528,9 +529,30 @@
     state.toastTimer = dur;
   }
 
-  function rollWind() {
-    const raw = (Math.random() * 2 - 1) * MAX_WIND;
-    state.wind = Math.round(raw * 10) / 10;
+  function rollWind(isStart = false) {
+    if (settings.windMode === 'none') {
+      state.wind = 0;
+      return;
+    }
+    if (isStart) {
+      // Start calmly between -3.5 and +3.5 (avoiding dead 0 so direction is clear)
+      const dir = Math.random() < 0.5 ? -1 : 1;
+      const mag = 1.0 + Math.random() * 2.5;
+      state.wind = Math.round(dir * mag * 10) / 10;
+      return;
+    }
+    // Gentle progression: keep direction, gradually shift / strengthen (no sudden flips!)
+    const prev = state.wind;
+    const dir = prev === 0 ? (Math.random() < 0.5 ? -1 : 1) : Math.sign(prev);
+    let delta = (Math.random() * 1.4 - 0.35); // slightly biased to gradually strengthen
+    if (Math.abs(prev) < 0.9) {
+      // Only allow a gentle direction change when wind is already very weak
+      delta = (Math.random() * 1.6 - 0.8);
+      state.wind = Math.round(Math.max(-MAX_WIND, Math.min(MAX_WIND, prev + delta)) * 10) / 10;
+    } else {
+      const nextMag = Math.max(0.5, Math.min(MAX_WIND, Math.abs(prev) + delta));
+      state.wind = Math.round(dir * nextMag * 10) / 10;
+    }
   }
 
   // Spawn Mario-Kart-style parachute item crate
@@ -617,7 +639,7 @@
     state.hitStop = 0;
     state.camMode = 'overview';
     camBtn.textContent = 'ズーム';
-    rollWind();
+    rollWind(true);
 
     // Drop an initial crate right away so Mario-Kart item excitement starts turn 1!
     spawnItemCrate(WORLD_W * 0.5 + (Math.random() - 0.5) * 260);
@@ -658,8 +680,8 @@
       }
     }
 
-    rollWind();
-    audio.play('fx_wind_change');
+    rollWind(false);
+    if (settings.windMode !== 'none') audio.play('fx_wind_change');
 
     // Drop crates periodically
     if (state.turnCount % 2 === 0 && state.crates.length < 2) {
@@ -2184,7 +2206,9 @@
     if (pct >= 0) { windFill.style.left = '50%'; windFill.style.width = `${pct}%`; }
     else { windFill.style.left = `${50 + pct}%`; windFill.style.width = `${-pct}%`; }
     const arrow = state.wind > 0.2 ? '→' : state.wind < -0.2 ? '←' : '•';
-    windValue.textContent = `${arrow}${Math.abs(state.wind).toFixed(1)}`;
+    windValue.textContent = settings.windMode === 'none'
+      ? '無風'
+      : `${arrow}${Math.abs(state.wind).toFixed(1)}`;
 
     const active = state.tanks[state.turn];
     turnPill.textContent = `${active.name}のターン`;
@@ -2475,6 +2499,7 @@
   bindSeg('diff-select', 'diff', (v) => { settings.diff = v; });
   bindSeg('tank-select', 'tank', (v) => { settings.tank = v; });
   bindSeg('stage-select', 'stage', (v) => { settings.stage = Number(v); });
+  bindSeg('wind-select', 'wind', (v) => { settings.windMode = v; });
 
   document.getElementById('btn-start').addEventListener('click', startMatch);
   document.getElementById('btn-rematch').addEventListener('click', startMatch);

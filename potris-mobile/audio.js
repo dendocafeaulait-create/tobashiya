@@ -1,94 +1,15 @@
 /* POTRIS Mobile Audio Engine
- * - 8 procedural chiptune/arcade BGM tracks
- * - 100 unique named synthesized Sound Effects (SE)
+ * - 3 custom MP3 BGM tracks (./bgm/bgm1.mp3 .. bgm3.mp3)
+ * - 15 real MP3 battle SFX (./sounds/*.mp3) + 100 synthesized SE fallback
  */
 (() => {
   'use strict';
 
-  const MIDI_TO_HZ = (n) => 440 * Math.pow(2, (n - 69) / 12);
-
-  // 8 Distinct BGM Tracks
+  // 3 Custom MP3 BGM Tracks
   const BGM_TRACKS = [
-    {
-      id: 0,
-      name: '1. 草原のマーチ',
-      bpm: 132,
-      leadType: 'square',
-      bassType: 'triangle',
-      melody: [72,72,74,76, 79,76,74,72, 69,72,74,76, 74,0,72,0, 76,76,79,81, 79,76,74,72, 74,76,79,74, 72,0,0,0],
-      bass:   [48,0,48,55, 48,0,48,55, 45,0,45,52, 50,0,55,0, 48,0,52,55, 45,0,48,52, 50,0,55,53, 48,0,48,0],
-      drums:  [1,0,2,0, 1,0,2,2, 1,0,2,0, 1,1,2,0, 1,0,2,0, 1,0,2,2, 1,2,1,0, 1,0,2,2]
-    },
-    {
-      id: 1,
-      name: '2. 砂漠のカーニバル',
-      bpm: 126,
-      leadType: 'sawtooth',
-      bassType: 'square',
-      melody: [64,65,68,69, 68,65,64,0, 69,71,72,71, 69,68,65,64, 72,74,76,72, 71,69,68,0, 65,68,69,68, 64,0,0,0],
-      bass:   [40,0,40,47, 40,0,44,47, 45,0,45,52, 40,0,47,44, 48,0,48,55, 47,0,45,40, 41,0,44,47, 40,0,40,0],
-      drums:  [1,2,0,2, 1,0,2,1, 1,2,0,2, 1,1,2,2, 1,0,2,2, 1,2,1,0, 1,2,0,2, 1,0,2,0]
-    },
-    {
-      id: 2,
-      name: '3. 雪山の決戦',
-      bpm: 146,
-      leadType: 'triangle',
-      bassType: 'sawtooth',
-      melody: [74,0,77,81, 79,77,74,72, 70,74,77,79, 81,0,79,0, 86,84,81,79, 77,79,81,74, 76,74,72,70, 74,0,0,0],
-      bass:   [50,50,0,50, 48,48,0,48, 46,46,0,46, 45,0,45,48, 50,50,53,50, 46,46,50,46, 48,48,45,45, 50,0,50,0],
-      drums:  [1,2,1,2, 1,2,2,2, 1,2,1,2, 1,1,2,2, 1,2,1,2, 1,2,1,2, 1,1,1,2, 1,0,2,2]
-    },
-    {
-      id: 3,
-      name: '4. レトロ8BIT行進曲',
-      bpm: 152,
-      leadType: 'square',
-      bassType: 'square',
-      melody: [76,76,0,76, 0,72,76,0, 79,0,0,0, 67,0,0,0, 72,0,0,67, 0,0,64,0, 69,0,71,0, 70,69,0,0],
-      bass:   [48,0,55,0, 48,0,55,0, 43,0,50,0, 43,0,50,0, 45,0,52,0, 41,0,48,0, 43,0,50,0, 48,0,43,0],
-      drums:  [1,0,2,0, 1,0,2,0, 1,0,1,2, 1,0,2,2, 1,0,2,0, 1,0,2,0, 1,2,1,2, 1,0,2,0]
-    },
-    {
-      id: 4,
-      name: '5. キャノン・ロック',
-      bpm: 158,
-      leadType: 'sawtooth',
-      bassType: 'sawtooth',
-      melody: [64,64,67,64, 71,69,67,64, 62,62,64,67, 69,67,64,62, 64,67,71,76, 74,71,69,67, 69,71,74,71, 76,0,0,0],
-      bass:   [40,40,40,40, 40,40,43,40, 38,38,38,38, 43,43,45,47, 40,40,40,40, 45,45,43,43, 47,47,45,45, 40,0,40,40],
-      drums:  [1,2,1,2, 1,2,1,2, 1,2,1,2, 1,1,2,2, 1,2,1,2, 1,2,1,2, 1,2,1,1, 1,2,1,2]
-    },
-    {
-      id: 5,
-      name: '6. 夕暮れのワルツ',
-      bpm: 108,
-      leadType: 'sine',
-      bassType: 'triangle',
-      melody: [72,0,76, 79,0,76, 77,0,74, 72,0,0, 74,0,77, 81,0,77, 76,0,74, 72,0,0],
-      bass:   [48,55,55, 48,55,55, 45,52,52, 43,50,50, 41,48,48, 41,48,48, 43,50,50, 48,0,0],
-      drums:  [1,2,2, 1,2,2, 1,2,2, 1,2,0, 1,2,2, 1,2,2, 1,2,2, 1,0,0]
-    },
-    {
-      id: 6,
-      name: '7. ギャグ・サーカス',
-      bpm: 162,
-      leadType: 'square',
-      bassType: 'triangle',
-      melody: [72,73,74,75, 76,0,79,0, 74,0,77,0, 72,0,67,0, 72,76,79,84, 83,81,79,77, 76,74,72,71, 72,0,72,0],
-      bass:   [48,0,55,0, 48,0,55,0, 50,0,55,0, 48,0,55,0, 45,0,52,0, 41,0,48,0, 43,0,55,0, 48,0,43,0],
-      drums:  [1,2,1,2, 1,2,2,0, 1,2,1,2, 1,0,2,2, 1,2,1,2, 1,2,1,2, 2,2,1,2, 1,0,2,0]
-    },
-    {
-      id: 7,
-      name: '8. 宇宙要塞サイバー',
-      bpm: 138,
-      leadType: 'sawtooth',
-      bassType: 'square',
-      melody: [69,0,72,76, 74,72,69,67, 65,0,69,72, 71,69,65,64, 69,76,79,76, 74,72,71,69, 67,71,74,76, 79,0,76,0],
-      bass:   [45,45,0,45, 43,43,0,43, 41,41,0,41, 40,40,43,40, 45,45,48,45, 43,43,47,43, 41,41,45,41, 40,0,40,40],
-      drums:  [1,0,2,2, 1,0,2,0, 1,0,2,2, 1,2,1,2, 1,0,2,2, 1,0,2,1, 1,2,2,0, 1,1,2,2]
-    }
+    { id: 0, name: '1. バトルBGM 1', src: './bgm/bgm1.mp3' },
+    { id: 1, name: '2. バトルBGM 2', src: './bgm/bgm2.mp3' },
+    { id: 2, name: '3. バトルBGM 3', src: './bgm/bgm3.mp3' }
   ];
 
   // 100 Unique Named Sound Effects
@@ -219,6 +140,30 @@
       this.masterGain = null;
       this.bgmGain = null;
       this.sfxGain = null;
+      // Optional real MP3 samples (e.g. from 効果音ラボ placed in ./sounds/<id>.mp3)
+      this.sampleBuffers = new Map();
+      this._preloadStarted = false;
+      this.sampleIds = [
+        'shot_cannon', 'shot_heavy', 'shot_rocket', 'shot_multi', 'shot_cluster',
+        'exp_small', 'exp_medium', 'exp_big', 'exp_mega', 'exp_drill', 'exp_cluster',
+        'exp_shockwave', 'item_rocket', 'ui_weapon1', 'ui_weapon2'
+      ];
+    }
+
+    preloadSamples() {
+      if (this._preloadStarted || !this.ctx) return;
+      this._preloadStarted = true;
+      for (const id of this.sampleIds) {
+        fetch(`./sounds/${id}.mp3`)
+          .then((res) => (res.ok ? res.arrayBuffer() : null))
+          .then((buf) => (buf && this.ctx ? this.ctx.decodeAudioData(buf) : null))
+          .then((audioBuf) => {
+            if (audioBuf) this.sampleBuffers.set(id, audioBuf);
+          })
+          .catch(() => {
+            // File not present or blocked: silently fall back to synthesized SFX
+          });
+      }
     }
 
     unlock() {
@@ -248,6 +193,8 @@
         this.ctx.resume().catch(() => {});
       }
 
+      this.preloadSamples();
+
       // Play a 1-sample silent buffer to firmly unlock iOS Safari Web Audio
       if (!this._iosUnlocked) {
         try {
@@ -266,6 +213,9 @@
       if (this.masterGain && this.ctx) {
         this.masterGain.gain.setTargetAtTime(m ? 0 : 0.95, this.ctx.currentTime, 0.03);
       }
+      if (this.bgmAudio) {
+        this.bgmAudio.muted = m || this.bgmMuted;
+      }
     }
 
     setBgmMuted(m) {
@@ -273,12 +223,14 @@
       if (this.bgmGain && this.ctx) {
         this.bgmGain.gain.setTargetAtTime(m ? 0 : 0.36, this.ctx.currentTime, 0.04);
       }
+      if (this.bgmAudio) {
+        this.bgmAudio.muted = this.muted || m;
+      }
     }
 
     selectBgm(idx) {
       this.bgmIndex = ((idx % BGM_TRACKS.length) + BGM_TRACKS.length) % BGM_TRACKS.length;
-      this.bgmStep = 0;
-      if (this.bgmTimer) {
+      if (this.bgmAudio && !this.bgmAudio.paused) {
         this.startBgm();
       }
       return BGM_TRACKS[this.bgmIndex];
@@ -288,35 +240,21 @@
       this.unlock();
       this.stopBgm();
       const track = BGM_TRACKS[this.bgmIndex];
-      const stepMs = (60 / track.bpm / 2) * 1000;
-      this.bgmTimer = setInterval(() => {
-        if (!this.ctx || this.muted || this.bgmMuted || this.ctx.state !== 'running') return;
-        const now = this.ctx.currentTime;
-        const i = this.bgmStep % track.melody.length;
-        const leadNote = track.melody[i];
-        const bassNote = track.bass[i];
-        const drum = track.drums[i];
-        const dur = (stepMs / 1000) * 0.85;
-
-        if (leadNote > 0) {
-          this._bgmOsc(MIDI_TO_HZ(leadNote), track.leadType, now, dur, 0.22);
-        }
-        if (bassNote > 0) {
-          this._bgmOsc(MIDI_TO_HZ(bassNote), track.bassType, now, dur * 1.1, 0.24);
-        }
-        if (drum === 1) {
-          this._bgmKick(now);
-        } else if (drum === 2) {
-          this._bgmHat(now);
-        }
-        this.bgmStep++;
-      }, stepMs);
+      if (!track || !track.src) return;
+      const el = new Audio(track.src);
+      el.loop = true;
+      el.preload = 'auto';
+      el.volume = 0.45;
+      el.muted = this.muted || this.bgmMuted;
+      this.bgmAudio = el;
+      el.play().catch(() => {});
     }
 
     stopBgm() {
-      if (this.bgmTimer) {
-        clearInterval(this.bgmTimer);
-        this.bgmTimer = null;
+      if (this.bgmAudio) {
+        this.bgmAudio.pause();
+        this.bgmAudio.currentTime = 0;
+        this.bgmAudio = null;
       }
     }
 
@@ -371,6 +309,20 @@
       if (this.muted || !this.ctx) return;
       const s = SFX_MAP.get(id);
       if (!s) return;
+
+      // Play real MP3 sample if loaded from ./sounds/<id>.mp3
+      const realBuf = this.sampleBuffers.get(id);
+      if (realBuf) {
+        const src = this.ctx.createBufferSource();
+        const g = this.ctx.createGain();
+        src.buffer = realBuf;
+        g.gain.value = 0.95;
+        src.connect(g);
+        g.connect(this.sfxGain);
+        src.start(0);
+        return;
+      }
+
       const now = this.ctx.currentTime;
       const out = this.sfxGain;
 

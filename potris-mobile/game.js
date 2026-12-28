@@ -10,7 +10,7 @@
   const MIN_POWER_SPEED = 140;
   const MAX_CLIMB = 10;
   const MOVE_SPEED = 96;
-  const TURN_TIME_LIMIT = 10;
+  const TURN_TIME_LIMIT = 20;
 
   const { engine: audio, BGM_TRACKS, SFX_CATALOG } = window.PotrisAudio;
 
@@ -269,6 +269,7 @@
     aiPlan: null,
     shake: 0,
     camMode: 'overview',
+    userCamPref: 'overview',
     cam: { x: WORLD_W / 2, y: WORLD_H / 2, zoom: 1 },
     camTarget: { x: WORLD_W / 2, y: WORLD_H / 2, zoom: 1 },
     input: { left: false, right: false, angUp: false, angDown: false },
@@ -828,8 +829,8 @@
           offsetRad: (spreadDeg * Math.PI) / 180
         });
       }
-      state.camMode = 'follow';
-      camBtn.textContent = '全体';
+      state.camMode = state.userCamPref;
+      camBtn.textContent = state.camMode === 'overview' ? 'ズーム' : '全体';
     } else {
       const gap = w.shotGap || 0.22;
       const mid = (w.count - 1) / 2;
@@ -844,8 +845,8 @@
           offsetRad: (offsetDeg * Math.PI) / 180
         });
       }
-      state.camMode = 'follow';
-      camBtn.textContent = '全体';
+      state.camMode = state.userCamPref;
+      camBtn.textContent = state.camMode === 'overview' ? 'ズーム' : '全体';
     }
 
     if (isItem) {
@@ -2321,7 +2322,7 @@
     let vx = tip.dirX * speed;
     let vy = tip.dirY * speed;
     const dt = 0.04;
-    const maxSteps = 28; // Medium arc: ~2.5x longer than original, still requires real aiming skill!
+    const maxSteps = 46; // Long readable arc past apex, no landing crosshair so skill still matters!
 
     ctx.save();
     for (let i = 0; i < maxSteps; i++) {
@@ -2906,7 +2907,8 @@
 
   camBtn.addEventListener('click', () => {
     audio.play('ui_cam');
-    state.camMode = state.camMode === 'overview' ? 'follow' : 'overview';
+    state.userCamPref = state.camMode === 'overview' ? 'follow' : 'overview';
+    state.camMode = state.userCamPref;
     camBtn.textContent = state.camMode === 'overview' ? 'ズーム' : '全体';
   });
 

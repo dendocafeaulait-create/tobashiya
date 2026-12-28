@@ -180,6 +180,20 @@
       debrisColors: ['#edf2f4', '#cbd5e1', '#8d99ae', '#415a77'],
       waterColor: 'rgba(72, 149, 239, 0.58)',
       particleType: 'snow'
+    },
+    {
+      name: 'ヒマラヤ山脈',
+      skyTop: '#1b4978',
+      skyBottom: '#7ea9d4',
+      sunColor: '#f8fafc',
+      topColor: '#f1f5f9',
+      midColor: '#52657a',
+      deepColor: '#253142',
+      edgeColor: '#111827',
+      debrisColors: ['#f8fafc', '#cbd5e1', '#64748b', '#334155', '#1e293b', '#94a3b8'],
+      waterColor: 'rgba(30, 58, 95, 0.72)',
+      particleType: 'snow',
+      alpine: true
     }
   ];
 
@@ -349,13 +363,21 @@
           - Math.sin(nx * Math.PI * 3.0 + p1) * 85
           + Math.sin(nx * Math.PI * 8.0 + p2) * 20;
         h += Math.exp(-Math.pow((nx - 0.5) / 0.11, 2)) * 240;
-      } else {
+      } else if (stageIdx === 2) {
         const peakL = Math.exp(-Math.pow((nx - 0.24) / 0.18, 2)) * 150;
         const peakR = Math.exp(-Math.pow((nx - 0.76) / 0.18, 2)) * 150;
         const midPeak = Math.exp(-Math.pow((nx - 0.5) / 0.08, 2)) * 185;
         h = 560 - peakL - peakR - midPeak - Math.sin(nx * Math.PI * 7 + p2) * 22;
+      } else {
+        // Sharp ridged Himalayan alpine mountain range!
+        const r1 = 1 - Math.abs(Math.sin(nx * Math.PI * 3.1 + p1));
+        const r2 = 1 - Math.abs(Math.sin(nx * Math.PI * 6.8 + p2));
+        const r3 = 1 - Math.abs(Math.sin(nx * Math.PI * 14.5 + p3));
+        const r4 = 1 - Math.abs(Math.sin(nx * Math.PI * 29.0 + p1 * 2));
+        const envelope = 0.65 + 0.55 * Math.exp(-Math.pow((nx - 0.48) / 0.34, 2));
+        h = 575 - (Math.pow(r1, 1.35) * 180 + Math.pow(r2, 1.5) * 95 + r3 * 36 + r4 * 12) * envelope;
       }
-      heights[x] = Math.max(210, Math.min(690, h));
+      heights[x] = Math.max(195, Math.min(690, h));
     }
 
     const bottomHeights = new Float32Array(WORLD_W);
@@ -402,6 +424,33 @@
       tCtx.beginPath();
       tCtx.arc(Math.random() * WORLD_W, 250 + Math.random() * 450, 2 + Math.random() * 5, 0, Math.PI * 2);
       tCtx.fill();
+    }
+
+    // Realistic sunlit snow / dark slate facets for Himalayan alpine stage!
+    if (st.alpine) {
+      for (let x = 0; x < WORLD_W - 6; x += 6) {
+        const y0 = heights[x];
+        const y1 = heights[x + 6];
+        const slope = (y1 - y0) / 6; // positive = facing right (sunlit), negative = facing left (shadow)
+        const shade = slope > 0
+          ? `rgba(248, 250, 252, ${Math.min(0.88, 0.28 + slope * 0.48)})`
+          : `rgba(17, 24, 39, ${Math.min(0.68, 0.24 + Math.abs(slope) * 0.45)})`;
+        tCtx.fillStyle = shade;
+        tCtx.beginPath();
+        tCtx.moveTo(x, y0 - 2);
+        tCtx.lineTo(x + 6, y1 - 2);
+        tCtx.lineTo(x + 14 + slope * 18, Math.min(WORLD_H, y1 + 175));
+        tCtx.lineTo(x - 14 + slope * 18, Math.min(WORLD_H, y0 + 175));
+        tCtx.closePath();
+        tCtx.fill();
+      }
+      // Fine granite rock speckles & snow patches
+      for (let i = 0; i < 650; i++) {
+        const rx = Math.random() * WORLD_W;
+        const ry = heights[Math.floor(rx)] + Math.random() * 240;
+        tCtx.fillStyle = Math.random() < 0.35 ? 'rgba(241,245,249,0.28)' : 'rgba(15,23,42,0.26)';
+        tCtx.fillRect(rx, ry, 2 + Math.random() * 4, 1.5 + Math.random() * 3);
+      }
     }
 
     // Top turf/sand/snow
@@ -950,6 +999,26 @@
   }
 
   function explodeAt(x, y, w, ownerId = 0) {
+    // Sample real pixel colors right from the terrain before carving the crater!
+    const sampledColors = [];
+    try {
+      const sx = Math.max(0, Math.floor(x - 24));
+      const sy = Math.max(0, Math.floor(y - 24));
+      const sw = Math.min(WORLD_W - sx, 48);
+      const sh = Math.min(WORLD_H - sy, 48);
+      if (sw > 0 && sh > 0) {
+        const data = tCtx.getImageData(sx, sy, sw, sh).data;
+        for (let k = 0; k < 28; k++) {
+          const px = Math.floor(Math.random() * sw);
+          const py = Math.floor(Math.random() * sh);
+          const idx = (py * sw + px) * 4;
+          if (data[idx + 3] > 180) {
+            sampledColors.push(`rgb(${data[idx]},${data[idx + 1]},${data[idx + 2]})`);
+          }
+        }
+      }
+    } catch (_) {}
+
     carveCrater(x, y, w.radius, true);
     const isBig = w.radius >= 55;
     const isMega = w.radius >= 75;
@@ -1022,36 +1091,38 @@
       });
     }
 
-    // 5. Flying realistic jagged terrain debris chunks (increased count + mixed sizes + embers)
+    // 5. Flying realistic jagged terrain debris chunks (extra dense + pixel-sampled colors + fine gravel dust!)
     const st = STAGES[state.stageIndex];
-    const debrisCount = isMega ? 72 : isBig ? 46 : 28;
+    const palette = sampledColors.length >= 4 ? sampledColors : st.debrisColors;
+    const debrisCount = isMega ? 96 : isBig ? 64 : 40;
     for (let i = 0; i < debrisCount; i++) {
-      const a = -Math.PI * (0.04 + Math.random() * 0.92);
-      const isLarge = i < debrisCount * 0.28;
-      const isEmber = !isLarge && Math.random() < 0.16;
-      const spd = isLarge ? (130 + Math.random() * 290) : (160 + Math.random() * 420);
-      const rad = isLarge ? (6 + Math.random() * 9) : (2.5 + Math.random() * 4.5);
-      const sides = 5 + Math.floor(Math.random() * 2);
+      const a = -Math.PI * (0.03 + Math.random() * 0.94);
+      const isLarge = i < debrisCount * 0.22;
+      const isFine = i > debrisCount * 0.62;
+      const isEmber = !isLarge && Math.random() < 0.14;
+      const spd = isLarge ? (120 + Math.random() * 280) : isFine ? (180 + Math.random() * 520) : (160 + Math.random() * 400);
+      const rad = isLarge ? (6 + Math.random() * 9) : isFine ? (1.4 + Math.random() * 2.4) : (2.6 + Math.random() * 4.2);
+      const sides = isFine ? 4 : (5 + Math.floor(Math.random() * 3));
       const pts = [];
       for (let v = 0; v < sides; v++) {
         const va = (v / sides) * Math.PI * 2;
-        const vr = rad * (0.62 + Math.random() * 0.55);
+        const vr = rad * (0.58 + Math.random() * 0.58);
         pts.push({ x: Math.cos(va) * vr, y: Math.sin(va) * vr });
       }
       state.debris.push({
-        x: x + (Math.random() - 0.5) * (w.radius * 0.45),
-        y: y + (Math.random() - 0.5) * (w.radius * 0.25),
+        x: x + (Math.random() - 0.5) * (w.radius * 0.55),
+        y: y + (Math.random() - 0.5) * (w.radius * 0.30),
         vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd - (50 + Math.random() * 90),
+        vy: Math.sin(a) * spd - (45 + Math.random() * 110),
         rot: Math.random() * Math.PI * 2,
-        vrot: (Math.random() - 0.5) * 18,
+        vrot: (Math.random() - 0.5) * (isFine ? 26 : 18),
         pts,
         isLarge,
         isEmber,
         bounces: isLarge ? 2 : 1,
-        color: isEmber ? (Math.random() < 0.5 ? '#ff9f1c' : '#ff4d4d') : st.debrisColors[i % st.debrisColors.length],
-        life: isLarge ? (1.9 + Math.random() * 0.9) : (1.1 + Math.random() * 0.7),
-        maxLife: 2.6
+        color: isEmber ? (Math.random() < 0.5 ? '#ff9f1c' : '#ff4d4d') : palette[i % palette.length],
+        life: isLarge ? (2.0 + Math.random() * 0.9) : isFine ? (0.9 + Math.random() * 0.65) : (1.2 + Math.random() * 0.7),
+        maxLife: 2.8
       });
     }
 
@@ -1769,6 +1840,48 @@
     ctx.beginPath();
     ctx.arc(sx, sy, 105, 0, Math.PI * 2);
     ctx.fill();
+
+    // Distant hazy mountain range silhouette on the Himalayan alpine stage!
+    if (st.alpine) {
+      const vw = state.viewW;
+      const vh = state.viewH;
+      const baseLine = vh * 0.76;
+      const drawRidge = (peaks, fill, highlightFill) => {
+        ctx.beginPath();
+        ctx.moveTo(0, vh);
+        for (const [px, py] of peaks) ctx.lineTo(px * vw, py * vh);
+        ctx.lineTo(vw, vh);
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+        // Sunlit right-facing snow facets
+        ctx.fillStyle = highlightFill;
+        for (let i = 0; i < peaks.length - 1; i++) {
+          const [x0, y0] = peaks[i];
+          const [x1, y1] = peaks[i + 1];
+          if (y1 > y0) {
+            ctx.beginPath();
+            ctx.moveTo(x0 * vw, y0 * vh);
+            ctx.lineTo(x1 * vw, y1 * vh);
+            ctx.lineTo((x0 + (x1 - x0) * 0.35) * vw, baseLine);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+      };
+      // Far hazy range
+      drawRidge(
+        [[0,0.62],[0.12,0.52],[0.21,0.56],[0.33,0.40],[0.42,0.49],[0.50,0.36],[0.60,0.48],[0.71,0.43],[0.81,0.54],[0.91,0.46],[1,0.58]],
+        'rgba(55, 86, 122, 0.72)',
+        'rgba(230, 240, 250, 0.38)'
+      );
+      // Mid darker alpine ridge
+      drawRidge(
+        [[0,0.68],[0.10,0.58],[0.20,0.63],[0.30,0.49],[0.40,0.60],[0.54,0.46],[0.64,0.61],[0.77,0.52],[0.88,0.62],[1,0.66]],
+        'rgba(32, 48, 70, 0.85)',
+        'rgba(220, 232, 244, 0.25)'
+      );
+    }
   }
 
   // Detailed multi-part tank renderer!

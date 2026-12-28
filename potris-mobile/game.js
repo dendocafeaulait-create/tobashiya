@@ -39,7 +39,7 @@
       trim: '#cbf3f0',
       weapons: [
         { name: '2連射', shape: 'missile', damage: 175, radius: 34, splash: 48, speedMult: 1.02, windMult: 0.92, count: 2, split: false, color: '#72efdd', trail: '#c7f9cc', knockback: 125, sfxShot: 'shot_multi', sfxExp: 'exp_small' },
-        { name: 'マルチ9発', shape: 'hq9', mode: 'vertical9', damage: 58, radius: 30, splash: 54, speedMult: 1.0, windMult: 0.0, count: 9, split: false, color: '#e2e8f0', trail: '#ffffff', knockback: 85, sfxShot: 'shot_rocket', sfxExp: 'exp_small' }
+        { name: 'マルチ9発', shape: 'hq9', mode: 'salvo9', damage: 64, radius: 32, splash: 56, speedMult: 1.0, windMult: 0.72, count: 9, split: false, color: '#e2e8f0', trail: '#ffffff', knockback: 90, sfxShot: 'shot_multi', sfxExp: 'exp_small' }
       ]
     },
     digger: {
@@ -123,10 +123,10 @@
       color: '#38bdf8',
       instant: false,
       weapon: {
-        name: 'マルチミサイル9発', shape: 'hq9', mode: 'vertical9', damage: 64, radius: 32, splash: 58,
-        speedMult: 1.0, windMult: 0.0, count: 9, split: false,
-        color: '#e2e8f0', trail: '#ffffff', knockback: 95,
-        sfxShot: 'shot_rocket', sfxExp: 'exp_small'
+        name: 'マルチミサイル9発', shape: 'hq9', mode: 'salvo9', damage: 72, radius: 34, splash: 60,
+        speedMult: 1.0, windMult: 0.72, count: 9, split: false,
+        color: '#e2e8f0', trail: '#ffffff', knockback: 100,
+        sfxShot: 'shot_multi', sfxExp: 'exp_small'
       }
     },
     heal: {
@@ -798,46 +798,33 @@
     const tip = getBarrelTip(tank);
     const speed = (MIN_POWER_SPEED + (tank.power / 100) * (MAX_POWER_SPEED - MIN_POWER_SPEED)) * w.speedMult;
 
-    if (w.mode === 'vertical9') {
-      // Natural continuous HQ-9 / Splatoon 3 Tenta Missiles:
-      // All 9 missiles launch upward from the rack, smoothly arc through the sky, and dive onto the locked-on target!
-      const target = state.tanks.find((t) => t.id !== tank.id && t.alive) || tank;
-      const aimX = Math.max(110, Math.min(WORLD_W - 110, target.x));
-      const aimY = target.y - 12 * target.scale;
-      state.lockOn = { active: true, x: aimX, y: aimY, timer: 3.1 };
-      audio.play('ui_lockon');
+    if (w.mode === 'salvo9') {
+      // Aim normally -> fire 9 HQ-9 missiles spreading naturally along THAT exact trajectory!
       audio.play('multi9_launch');
-      showToast(`${tank.name}: マルチミサイル9発 ロックオン!!`, 1.7);
-
+      showToast(`${tank.name}: マルチミサイル9発 発射！`, 1.4);
       const expPool = ['exp_small', 'exp_medium', 'exp_big', 'exp_shockwave', 'exp_medium', 'exp_big', 'exp_small', 'exp_big', 'exp_mega'];
       for (let i = 0; i < 9; i++) {
         const slot = i - 4;
         const isLast = i === 8;
-        const dropX = Math.max(60, Math.min(WORLD_W - 60, aimX + slot * 26 + (Math.random() - 0.5) * 32));
-        const missileW = {
-          ...w,
-          radius: isLast ? 48 : w.radius,
-          splash: isLast ? 76 : w.splash,
-          sfxExp: expPool[i],
-          sfxRate: isLast ? 0.94 : (0.86 + Math.random() * 0.30),
-          sfxGain: isLast ? 1.15 : (0.82 + i * 0.03)
-        };
+        const spreadDeg = slot * 1.6 + (Math.random() - 0.5) * 1.4;
+        const spdVar = 0.93 + (i / 8) * 0.14 + (Math.random() - 0.5) * 0.04;
         state.pendingShots.push({
-          delay: i * 0.085,
+          delay: i * 0.075,
           ownerId: tank.id,
-          weapon: missileW,
-          speed: 440 + Math.abs(slot) * 18,
-          homing: {
-            slot,
-            tx: dropX,
-            ty: aimY,
-            turnDelay: 0.32 + Math.abs(slot) * 0.055,
-            cruiseSpeed: 540 + (isLast ? 70 : (Math.random() * 60 - 20))
-          }
+          weapon: {
+            ...w,
+            radius: isLast ? 48 : w.radius,
+            splash: isLast ? 76 : w.splash,
+            sfxExp: expPool[i],
+            sfxRate: isLast ? 0.94 : (0.86 + Math.random() * 0.30),
+            sfxGain: isLast ? 1.15 : (0.82 + i * 0.03)
+          },
+          speed: speed * spdVar,
+          offsetRad: (spreadDeg * Math.PI) / 180
         });
       }
-      state.camMode = 'overview';
-      camBtn.textContent = 'ズーム';
+      state.camMode = 'follow';
+      camBtn.textContent = '全体';
     } else {
       const gap = w.shotGap || 0.22;
       const mid = (w.count - 1) / 2;

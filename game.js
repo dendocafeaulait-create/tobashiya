@@ -242,6 +242,8 @@
   })();
   const settings = {
     mode: 'cpu',
+    teamMode: 'ffa', // 'ffa' | 'team'
+    friendlyFire: false,
     playerCount: 2,
     diff: ['very_easy', 'easy', 'normal', 'hard'].includes(savedDiff) ? savedDiff : 'easy',
     tank: 'cannon',
@@ -545,14 +547,16 @@
     }
   }
 
-  function createTank(id, x, facing, typeKey, isAI, name) {
+  function createTank(id, x, facing, typeKey, isAI, name, team = null) {
     const def = TANK_TYPES[typeKey];
+    const teamColor = team === 'A' ? (id === 0 ? '#38bdf8' : '#0284c7') : team === 'B' ? (id % 2 === 0 ? '#fb7185' : '#e11d48') : PLAYER_COLORS[id % PLAYER_COLORS.length];
     return {
       id,
       name,
+      team, // null (FFA) | 'A' | 'B'
       isAI,
       type: def,
-      color: PLAYER_COLORS[id % PLAYER_COLORS.length],
+      color: teamColor,
       x,
       y: findSurfaceY(x) - 2,
       vx: 0,
@@ -696,6 +700,7 @@
     const span = WORLD_W - margin * 2;
     state.tanks = [];
 
+    const teamACount = Math.ceil(count / 2);
     for (let i = 0; i < count; i++) {
       const baseX = count === 1 ? WORLD_W / 2 : margin + (span * i) / (count - 1);
       const x = Math.max(110, Math.min(WORLD_W - 110, baseX + (Math.random() - 0.5) * 60));
@@ -703,7 +708,8 @@
       const isAI = settings.mode === 'cpu' && i > 0;
       const tKey = i === 0 ? settings.tank : typeKeys[(i + Math.floor(Math.random() * typeKeys.length)) % typeKeys.length];
       const name = isAI ? `CPU${i}` : `P${i + 1}`;
-      state.tanks.push(createTank(i, x, facing, tKey, isAI, name));
+      const team = settings.teamMode === 'team' ? (i < teamACount ? 'A' : 'B') : null;
+      state.tanks.push(createTank(i, x, facing, tKey, isAI, name, team));
     }
 
     state.turn = 0;
@@ -737,8 +743,10 @@
       const card = document.createElement('div');
       card.className = 'hud-pcard';
       card.id = `hud-pcard-${t.id}`;
+      const teamBadge = t.team ? `<span class="team-tag ${t.team === 'A' ? 'team-a' : 'team-b'}">${t.team}</span>` : '';
       card.innerHTML = `
         <div class="player-badge">
+          ${teamBadge}
           <span class="dot" style="background:${t.color};box-shadow:0 0 8px ${t.color}"></span>
           <span>${t.name}</span>
           <span id="p-hp-text-${t.id}" class="hp-text">${t.hp}</span>
@@ -766,9 +774,19 @@
     showToast(`${STAGES[state.stageIndex].name} — P1のターン`, 2.0);
   }
 
+  function isTeammate(a, b) {
+    return settings.teamMode === 'team' && a && b && a.id !== b.id && a.team && a.team === b.team;
+  }
+
   function endTurn() {
     const alive = state.tanks.filter((t) => t.alive);
-    if (alive.length <= 1) {
+    if (settings.teamMode === 'team') {
+      const aliveTeams = new Set(alive.map((t) => t.team));
+      if (aliveTeams.size <= 1) {
+        finishMatch();
+        return;
+      }
+    } else if (alive.length <= 1) {
       finishMatch();
       return;
     }
@@ -817,8 +835,8 @@
     if (active.isAI) {
       state.phase = 'ai_wait';
       state.aiTimer = 0.85;
-      const targets = state.tanks.filter((t) => t.alive && t.id !== active.id);
-      const target = targets[Math.floor(Math.random() * targets.length)] || state.tanks[0];
+      const targets = state.tanks.filter((t) => t.alive && t.id !== active.id && !isTeammate(active, t));
+      const target = targets[Math.floor(Math.random() * targets.length)] || state.tanks.find((t) => t.alive && t.id !== active.id) || state.tanks[0];
       state.aiPlan = planAIShot(active, target);
       audio.play('fx_turn_p2');
       showToast(`${active.name}が狙いを定めている…`, 1.4);
@@ -855,6 +873,13 @@
       title.textContent = '引き分け！';
       desc.textContent = '全機戦闘不能になった';
       audio.play('fx_draw');
+    } else if (settings.teamMode === 'team') {
+      const winTeam = alive[0].team;
+      const teamMembers = alive.map((t) => t.name).join('・');
+      kicker.textContent = `TEAM ${winTeam} VICTORY`;
+      title.textContent = `チーム ${winTeam} の勝利！`;
+      desc.textContent = `生き残り: ${teamMembers}`;
+      audio.play('fx_win');
     } else {
       const winner = alive[0];
       const playerWon = !winner.isAI && winner.id === 0;
@@ -1173,7 +1198,7 @@
     // Meteor item spawns 1 COLOSSAL blazing fireball that slowly drifts, locks on, then dives supersonically!
     if (w.effect === 'meteor') {
       audio.play('item_meteor');
-      const enemies = state.tanks.filter((t) => t.alive && t.id !== ownerId);
+      const enemies = state.tanks.filter((t) => t.alive && t.id !== ownerId && !isTeammate(state.tanks[ownerId], t));
       let target = enemies[0] || state.tanks[ownerId];
       let bestD = Infinity;
       for (const e of enemies) {
@@ -1205,10 +1230,12 @@
       }
     }
 
-    // Damage & knockback tanks (larger hitbox if GIANT!)
+    // Damage & knockback tanks (respecting team friendly-fire setting!)
+    const ownerTank = state.tanks[ownerId];
     let hitOtherTank = false;
     for (const tank of state.tanks) {
       if (!tank.alive) continue;
+      if (!settings.friendlyFire && isTeammate(ownerTank, tank)) continue;
       const hitCenterY = tank.y - 14 * tank.scale;
       const dx = tank.x - x;
       const dy = hitCenterY - y;
@@ -1916,10 +1943,12 @@
             }
           }
 
-          // Tank hit (scaled for giant!)
+          // Tank hit (scaled for giant; passes through teammates when friendly fire is OFF!)
+          const pOwner = state.tanks[p.ownerId];
           for (const t of state.tanks) {
             if (!t.alive) continue;
             if (p.age < 0.14 && t.id === p.ownerId) continue;
+            if (!settings.friendlyFire && isTeammate(pOwner, t)) continue;
             if (Math.hypot(p.x - t.x, p.y - (t.y - 14 * t.scale)) < 22 * t.scale) {
               explodeAt(p.x, p.y, p.weapon, p.ownerId);
               hit = true;
@@ -3675,6 +3704,11 @@
     settings.mode = v;
     document.getElementById('diff-block').classList.toggle('hidden', v !== 'cpu');
   });
+  bindSeg('team-select', 'team', (v) => {
+    settings.teamMode = v;
+    document.getElementById('ff-block').classList.toggle('hidden', v !== 'team');
+  });
+  bindSeg('ff-select', 'ff', (v) => { settings.friendlyFire = v === 'on'; });
   bindSeg('count-select', 'count', (v) => { settings.playerCount = Number(v); });
   bindSeg('diff-select', 'diff', (v) => {
     settings.diff = v;

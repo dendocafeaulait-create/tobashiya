@@ -3161,6 +3161,8 @@
     const menuBgmText = document.getElementById('menu-bgm-vol-text');
     const sfxSlider = document.getElementById('sfx-vol-slider');
     const sfxText = document.getElementById('sfx-vol-text');
+    const menuSfxSlider = document.getElementById('menu-sfx-vol-slider');
+    const menuSfxText = document.getElementById('menu-sfx-vol-text');
 
     const syncBgmVolUI = (pct) => {
       if (bgmSlider) bgmSlider.value = pct;
@@ -3168,24 +3170,29 @@
       if (menuBgmSlider) menuBgmSlider.value = pct;
       if (menuBgmText) menuBgmText.textContent = `${pct}%`;
     };
-    const initBgmPct = Math.round(audio.bgmVolume * 100);
-    syncBgmVolUI(initBgmPct);
-    sfxSlider.value = Math.round(audio.sfxVolume * 100);
-    sfxText.textContent = `${sfxSlider.value}%`;
+    const syncSfxVolUI = (pct) => {
+      if (sfxSlider) sfxSlider.value = pct;
+      if (sfxText) sfxText.textContent = `${pct}%`;
+      if (menuSfxSlider) menuSfxSlider.value = pct;
+      if (menuSfxText) menuSfxText.textContent = `${pct}%`;
+    };
+    syncBgmVolUI(Math.round(audio.bgmVolume * 100));
+    syncSfxVolUI(Math.round(audio.sfxVolume * 100));
 
     const onBgmInput = (el) => () => {
       const pct = Number(el.value);
       syncBgmVolUI(pct);
       audio.setBgmVolume(pct / 100);
     };
+    const onSfxInput = (el) => () => {
+      const pct = Number(el.value);
+      syncSfxVolUI(pct);
+      audio.setSfxVolume(pct / 100);
+    };
     bgmSlider.addEventListener('input', onBgmInput(bgmSlider));
     if (menuBgmSlider) menuBgmSlider.addEventListener('input', onBgmInput(menuBgmSlider));
-
-    sfxSlider.addEventListener('input', () => {
-      const pct = Number(sfxSlider.value);
-      sfxText.textContent = `${pct}%`;
-      audio.setSfxVolume(pct / 100);
-    });
+    sfxSlider.addEventListener('input', onSfxInput(sfxSlider));
+    if (menuSfxSlider) menuSfxSlider.addEventListener('input', onSfxInput(menuSfxSlider));
   }
   initSoundGallery();
 

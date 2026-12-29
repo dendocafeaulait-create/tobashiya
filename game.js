@@ -2667,7 +2667,7 @@
     let vy = tip.dirY * speed;
     const dt = 0.036;
     const isPinch = tank.hp < tank.maxHp / 3;
-    const maxSteps = isPinch ? 66 : 44; // 1.5x longer when HP < 1/3!
+    const maxSteps = isPinch ? 58 : 36; // 4 dots shorter than before; extended when HP < 1/3!
     // Compensate dot size for zoomed-out overview camera so it stays thick & crisp on iPhone!
     const zoomBoost = Math.max(1.0, Math.min(3.4, 0.78 / Math.max(0.14, state.cam.zoom)));
 

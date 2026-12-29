@@ -125,6 +125,17 @@ html, body {
   border-radius: 999px;
 }
 
+.team-tag {
+  font-size: 9px;
+  font-weight: 900;
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: #fff;
+  flex-shrink: 0;
+}
+.team-tag.team-a { background: #0284c7; }
+.team-tag.team-b { background: #e11d48; }
+
 .dot {
   width: 8px;
   height: 8px;

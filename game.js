@@ -2064,33 +2064,56 @@
   }
 
   function drawBackground(st) {
-    const sky = ctx.createLinearGradient(0, 0, 0, state.viewH);
+    const vw = state.viewW;
+    const vh = state.viewH;
+    const sky = ctx.createLinearGradient(0, 0, 0, vh);
     sky.addColorStop(0, st.skyTop);
     sky.addColorStop(1, st.skyBottom);
     ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, state.viewW, state.viewH);
+    ctx.fillRect(0, 0, vw, vh);
 
-    const sx = state.viewW * 0.78;
-    const sy = state.viewH * 0.22;
-    const glow = ctx.createRadialGradient(sx, sy, 8, sx, sy, 105);
-    glow.addColorStop(0, st.sunColor);
-    glow.addColorStop(0.28, 'rgba(255, 240, 190, 0.36)');
-    glow.addColorStop(1, 'rgba(255, 240, 190, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(sx, sy, 105, 0, Math.PI * 2);
-    ctx.fill();
+    // Anchor the sun in real world sky space with far parallax so it moves naturally
+    // and slides off-screen when panning/zooming instead of sticking to the camera!
+    const coverZoom = Math.min(vw / WORLD_W, vh / WORLD_H);
+    const camOffsetX = state.cam.x - WORLD_W / 2;
+    const camOffsetY = state.cam.y - WORLD_H / 2;
+    const sunParallax = 0.52;
+    const sx = vw * 0.78 - camOffsetX * coverZoom * sunParallax * 2.2;
+    const sy = vh * 0.22 - camOffsetY * coverZoom * sunParallax * 1.4;
+    const sunR = Math.max(70, Math.min(130, 102 * (state.cam.zoom / Math.max(0.15, coverZoom))));
 
-    // Distant hazy mountain range silhouette on the Himalayan alpine stage!
+    // Wide atmospheric directional sunlight wash from the sun's real direction
+    const wash = ctx.createRadialGradient(sx, sy, 20, sx, sy, Math.max(vw, vh) * 0.95);
+    wash.addColorStop(0, 'rgba(255, 244, 206, 0.26)');
+    wash.addColorStop(0.45, 'rgba(255, 232, 180, 0.08)');
+    wash.addColorStop(1, 'rgba(255, 232, 180, 0)');
+    ctx.fillStyle = wash;
+    ctx.fillRect(0, 0, vw, vh);
+
+    // Sun disc + corona (only drawn when near/inside viewport)
+    if (sx > -sunR && sx < vw + sunR && sy > -sunR && sy < vh + sunR) {
+      const glow = ctx.createRadialGradient(sx, sy, 8, sx, sy, sunR);
+      glow.addColorStop(0, st.sunColor);
+      glow.addColorStop(0.28, 'rgba(255, 240, 190, 0.36)');
+      glow.addColorStop(1, 'rgba(255, 240, 190, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(sx, sy, sunR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Distant hazy mountain range silhouette on the Himalayan alpine stage (with parallax!)
     if (st.alpine) {
-      const vw = state.viewW;
-      const vh = state.viewH;
-      const baseLine = vh * 0.76;
-      const drawRidge = (peaks, fill, highlightFill) => {
+      const baseLine = vh * 0.78;
+      const drawRidge = (peaks, fill, highlightFill, pxFactor) => {
+        const shiftX = -camOffsetX * coverZoom * pxFactor;
+        const shiftY = -camOffsetY * coverZoom * pxFactor * 0.5;
+        ctx.save();
+        ctx.translate(shiftX, shiftY);
         ctx.beginPath();
-        ctx.moveTo(0, vh);
+        ctx.moveTo(-vw * 0.4, vh * 1.4);
         for (const [px, py] of peaks) ctx.lineTo(px * vw, py * vh);
-        ctx.lineTo(vw, vh);
+        ctx.lineTo(vw * 1.4, vh * 1.4);
         ctx.closePath();
         ctx.fillStyle = fill;
         ctx.fill();
@@ -2108,18 +2131,21 @@
             ctx.fill();
           }
         }
+        ctx.restore();
       };
       // Far hazy range
       drawRidge(
-        [[0,0.62],[0.12,0.52],[0.21,0.56],[0.33,0.40],[0.42,0.49],[0.50,0.36],[0.60,0.48],[0.71,0.43],[0.81,0.54],[0.91,0.46],[1,0.58]],
+        [[-0.3,0.65],[0,0.62],[0.12,0.52],[0.21,0.56],[0.33,0.40],[0.42,0.49],[0.50,0.36],[0.60,0.48],[0.71,0.43],[0.81,0.54],[0.91,0.46],[1,0.58],[1.3,0.64]],
         'rgba(55, 86, 122, 0.72)',
-        'rgba(230, 240, 250, 0.38)'
+        'rgba(230, 240, 250, 0.38)',
+        0.22
       );
       // Mid darker alpine ridge
       drawRidge(
-        [[0,0.68],[0.10,0.58],[0.20,0.63],[0.30,0.49],[0.40,0.60],[0.54,0.46],[0.64,0.61],[0.77,0.52],[0.88,0.62],[1,0.66]],
+        [[-0.3,0.70],[0,0.68],[0.10,0.58],[0.20,0.63],[0.30,0.49],[0.40,0.60],[0.54,0.46],[0.64,0.61],[0.77,0.52],[0.88,0.62],[1,0.66],[1.3,0.70]],
         'rgba(32, 48, 70, 0.85)',
-        'rgba(220, 232, 244, 0.25)'
+        'rgba(220, 232, 244, 0.25)',
+        0.38
       );
     }
   }

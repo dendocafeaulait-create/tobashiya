@@ -2675,9 +2675,9 @@
 
     drawBackground(st);
 
-    const sx = state.shake > 0 ? (Math.random() - 0.5) * state.shake * 1.45 : 0;
-    const sy = state.shake > 0 ? (Math.random() - 0.5) * state.shake * 1.45 : 0;
-    const srot = state.shake > 8 ? (Math.random() - 0.5) * (state.shake * 0.0014) : 0;
+    const sx = state.shake > 0 ? (Math.random() - 0.5) * state.shake * 1.16 : 0;
+    const sy = state.shake > 0 ? (Math.random() - 0.5) * state.shake * 1.16 : 0;
+    const srot = state.shake > 8 ? (Math.random() - 0.5) * (state.shake * 0.00112) : 0;
     ctx.save();
     ctx.translate(state.viewW / 2 + sx, state.viewH / 2 + sy);
     ctx.rotate(srot);

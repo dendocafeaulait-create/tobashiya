@@ -137,9 +137,37 @@
       color: '#06d6a0',
       instant: true,
       healAmount: 280
+    },
+    umbrella: {
+      id: 'umbrella',
+      name: '和傘ガード',
+      short: '和傘',
+      icon: '☂️',
+      color: '#e11d48',
+      instant: true,
+      effect: 'umbrella'
+    },
+    double: {
+      id: 'double',
+      name: '2個パック',
+      short: '×2',
+      icon: '🎁',
+      color: '#eab308',
+      instant: true,
+      effect: 'double'
+    },
+    allpack: {
+      id: 'allpack',
+      name: '全部入り',
+      short: 'ALL',
+      icon: '🌈',
+      color: '#ec4899',
+      instant: true,
+      effect: 'allpack'
     }
   };
-  const ITEM_KEYS = Object.keys(ITEM_DEFS);
+  const NORMAL_ITEM_KEYS = ['rocket', 'giant', 'shuffle', 'meteor', 'multi9', 'heal', 'umbrella'];
+  const WEAPON_ITEM_KEYS = ['rocket', 'giant', 'shuffle', 'meteor', 'multi9'];
 
   const STAGES = [
     {
@@ -273,6 +301,8 @@
     turnTimer: TURN_TIME_LIMIT,
     lastCountSec: 10,
     phaseWatchdog: 0,
+    matchTime: 0,
+    nextAllPackAt: 180, // every 3 minutes drop a rainbow ALL PACK!
     shotCooldown: 0,
     impactHold: { active: false, timer: 0, x: WORLD_W / 2, y: WORLD_H / 2, radius: 50 },
     screenFlash: 0,
@@ -577,6 +607,7 @@
       exhaustTimer: 0,
       slope: 0,
       hurtTimer: 0,
+      umbrella: false,
       alive: true,
       onGround: true,
       recoil: 0
@@ -639,48 +670,79 @@
     }
   }
 
-  // Spawn Mario-Kart-style parachute item crate (up to 4 on field!)
-  function spawnItemCrate(preferredX = null) {
-    if (state.crates.length >= 4) return;
+  // Spawn Mario-Kart-style parachute item crate (up to 6 on field + occasional ×2 double packs!)
+  function spawnItemCrate(preferredX = null, forceKey = null) {
+    if (!forceKey && state.crates.length >= 6) return;
     const x = preferredX !== null
       ? preferredX
-      : 260 + Math.random() * (WORLD_W - 520);
-    const key = ITEM_KEYS[Math.floor(Math.random() * ITEM_KEYS.length)];
+      : 220 + Math.random() * (WORLD_W - 440);
+    let key = forceKey;
+    if (!key) {
+      // ~24% chance to drop a golden ×2 Double Pack!
+      key = Math.random() < 0.24
+        ? 'double'
+        : NORMAL_ITEM_KEYS[Math.floor(Math.random() * NORMAL_ITEM_KEYS.length)];
+    }
     state.crates.push({
       x,
       y: -40,
-      vy: 66,
+      vy: key === 'allpack' ? 54 : 66,
       swayPhase: Math.random() * Math.PI * 2,
       hasChute: true,
       onGround: false,
       itemKey: key,
       bob: Math.random() * Math.PI * 2
     });
-    audio.play('item_spawn');
+    audio.play(key === 'allpack' ? 'item_lucky' : 'item_spawn');
     audio.play('item_chute');
-    showToast('パラシュートでアイテム投下！', 1.8);
+    if (key === 'allpack') {
+      showToast('🌈 3分経過！全部入りアイテム投下！！', 3.0);
+    } else if (key === 'double') {
+      showToast('🎁 2個パック投下！！', 2.0);
+    }
   }
 
-  function grantItemToTank(tank, itemKey) {
+  function grantItemToTank(tank, itemKey, silent = false) {
     const def = ITEM_DEFS[itemKey];
     if (!def) return;
-    if (def.instant && def.healAmount) {
+    if (def.effect === 'double') {
+      audio.play('item_lucky');
+      spawnRONumber(tank.x, tank.y - 68 * tank.scale, '🎁 2個パック!', 'giant');
+      showToast(`${tank.name}: 🎁 2個パックGET！`, 2.2);
+      const pick1 = WEAPON_ITEM_KEYS[Math.floor(Math.random() * WEAPON_ITEM_KEYS.length)];
+      const pick2 = Math.random() < 0.5 ? 'umbrella' : 'heal';
+      grantItemToTank(tank, pick1, true);
+      grantItemToTank(tank, pick2, true);
+    } else if (def.effect === 'allpack') {
+      audio.play('fx_win');
+      spawnRONumber(tank.x, tank.y - 84 * tank.scale, '🌈 全部入り!!', 'giant');
+      showToast(`${tank.name}: 🌈 全部入りGET！（回復＋和傘＋強武器）`, 2.8);
+      tank.hp = Math.min(tank.maxHp, tank.hp + 280);
+      tank.umbrella = true;
+      const wp = WEAPON_ITEM_KEYS[Math.floor(Math.random() * WEAPON_ITEM_KEYS.length)];
+      tank.item = ITEM_DEFS[wp];
+      if (!tank.isAI) tank.weapon = 2;
+    } else if (def.effect === 'umbrella') {
+      tank.umbrella = true;
+      audio.play('item_shield');
+      spawnRONumber(tank.x, tank.y - 62 * tank.scale, '☂️ 和傘!', 'giant');
+      if (!silent) showToast(`${tank.name}: ☂️ 和傘で1回完全防御！`, 2.1);
+    } else if (def.instant && def.healAmount) {
       const before = tank.hp;
       tank.hp = Math.min(tank.maxHp, tank.hp + def.healAmount);
       const healed = Math.round(tank.hp - before);
       audio.play('item_heal');
       spawnRONumber(tank.x, tank.y - 46 * tank.scale, `+${healed || def.healAmount}`, 'heal');
       spawnRONumber(tank.x, tank.y - 76 * tank.scale, 'HEAL!', 'label');
-      showToast(`${tank.name}: ${def.icon}${def.name}で回復！`, 2.0);
+      if (!silent) showToast(`${tank.name}: ${def.icon}${def.name}で回復！`, 2.0);
     } else {
       tank.item = def;
       if (!tank.isAI) tank.weapon = 2;
       if (itemKey === 'rocket') audio.play('item_rocket');
-      else if (itemKey === 'duck') audio.play('item_duck_get');
       else if (itemKey === 'meteor') audio.play('item_meteor');
       else audio.play('item_get');
       spawnRONumber(tank.x, tank.y - 54 * tank.scale, `${def.icon}GET!`, 'giant');
-      showToast(`${tank.name}: ${def.icon}${def.name}をGET！`, 2.1);
+      if (!silent) showToast(`${tank.name}: ${def.icon}${def.name}をGET！`, 2.1);
     }
     updateHUD();
   }
@@ -691,6 +753,8 @@
     audio.startBgm();
     state.stageIndex = settings.stage;
     state.turnCount = 1;
+    state.matchTime = 0;
+    state.nextAllPackAt = 180;
     buildTerrain(state.stageIndex);
     initAmbient(state.stageIndex);
 
@@ -733,9 +797,10 @@
     camBtn.textContent = 'ズーム';
     rollWind(true);
 
-    // Drop 2 initial crates right away on turn 1!
-    spawnItemCrate(WORLD_W * 0.34 + (Math.random() - 0.5) * 200);
-    spawnItemCrate(WORLD_W * 0.66 + (Math.random() - 0.5) * 200);
+    // Drop 3 initial crates right away on turn 1!
+    spawnItemCrate(WORLD_W * 0.28 + (Math.random() - 0.5) * 180);
+    spawnItemCrate(WORLD_W * 0.50 + (Math.random() - 0.5) * 180);
+    spawnItemCrate(WORLD_W * 0.72 + (Math.random() - 0.5) * 180);
 
     // Build dynamic HUD player cards for 2/3/4 players
     hudPlayersEl.innerHTML = '';
@@ -812,12 +877,10 @@
     rollWind(false);
     if (settings.windMode !== 'none') audio.play('fx_wind_change');
 
-    // Drop crates frequently (every turn up to 4 on field!)
-    if (state.crates.length < 4) {
+    // Drop crates generously every turn (up to 6 on field!)
+    if (state.crates.length < 6) {
       spawnItemCrate();
-      if (state.crates.length < 3 && Math.random() < 0.55) {
-        spawnItemCrate();
-      }
+      if (state.crates.length < 5) spawnItemCrate();
     }
 
     state.charging = false;
@@ -1242,6 +1305,26 @@
       const dist = Math.hypot(dx, dy);
       const effectiveSplash = w.splash + 20 * tank.scale;
       if (dist <= effectiveSplash) {
+        // Traditional Japanese Wagasa Umbrella blocks 100% of one enemy hit!
+        if (tank.umbrella && tank.id !== ownerId) {
+          tank.umbrella = false;
+          audio.play('item_shield');
+          audio.play('exp_metal');
+          spawnRONumber(tank.x, tank.y - 54 * tank.scale, '☂️ 防御!!', 'heal');
+          showToast(`${tank.name}の和傘が完全防御！`, 1.8);
+          // Burst of crimson wagasa sakura/paper petals
+          for (let k = 0; k < 18; k++) {
+            const a = Math.random() * Math.PI * 2;
+            const spd = 70 + Math.random() * 170;
+            state.particles.push({
+              x: tank.x, y: tank.y - 28 * tank.scale,
+              vx: Math.cos(a) * spd, vy: Math.sin(a) * spd - 60,
+              life: 0.65, maxLife: 0.65, size: 4 + Math.random() * 4,
+              color: k % 2 === 0 ? '#e11d48' : '#fef2f2'
+            });
+          }
+          continue;
+        }
         if (tank.id !== ownerId) hitOtherTank = true;
         const factor = Math.max(0.2, 1 - dist / (effectiveSplash + 12));
         const giantMult = tank.giantTurns > 0 ? 1.25 : 1.0;
@@ -1671,6 +1754,13 @@
 
   function update(dt) {
     state.time += dt;
+    if (state.phase !== 'menu' && state.phase !== 'gameover') {
+      state.matchTime += dt;
+      if (state.matchTime >= state.nextAllPackAt) {
+        state.nextAllPackAt += 180; // every 3 minutes!
+        spawnItemCrate(WORLD_W * 0.5 + (Math.random() - 0.5) * 320, 'allpack');
+      }
+    }
 
     if (state.hitStop > 0) {
       state.hitStop -= dt;
@@ -2407,6 +2497,52 @@
       ctx.fill();
     }
 
+    // Traditional Japanese Wagasa Umbrella Shield (blocks 1 enemy hit!)
+    if (tank.umbrella) {
+      const sway = Math.sin(state.time * 3.5 + tank.id) * 0.06;
+      ctx.save();
+      ctx.translate(0, -34);
+      ctx.rotate(sway);
+      // Bamboo handle
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(0, 14);
+      ctx.lineTo(0, -18);
+      ctx.stroke();
+      // Wagasa crimson paper canopy
+      ctx.beginPath();
+      ctx.arc(0, -4, 24, Math.PI, 0);
+      ctx.closePath();
+      ctx.fillStyle = '#e11d48';
+      ctx.fill();
+      ctx.strokeStyle = '#fef2f2';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      // White decorative inner ring
+      ctx.beginPath();
+      ctx.arc(0, -4, 15, Math.PI, 0);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      // Bamboo radial ribs
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.65)';
+      ctx.lineWidth = 1.0;
+      for (let ri = -3; ri <= 3; ri++) {
+        const a = -Math.PI / 2 + ri * 0.42;
+        ctx.beginPath();
+        ctx.moveTo(0, -4);
+        ctx.lineTo(Math.cos(a) * 24, -4 + Math.sin(a) * 24);
+        ctx.stroke();
+      }
+      // Golden top tip (rokuro)
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(0, -28, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
     ctx.restore();
 
     // Barrel with muzzle brake (drawn in world aim orientation)
@@ -2511,14 +2647,18 @@
     ctx.arc(0, 0, 32, 0, Math.PI * 2);
     ctx.fill();
 
-    // Item-color-coded crate box (so every item is unmistakable from across the map!)
+    // Crate box (rainbow shimmer for ALL PACK!)
+    const isAllPack = c.itemKey === 'allpack';
+    const boxColor = isAllPack
+      ? `hsl(${(state.time * 180) % 360}, 92%, 58%)`
+      : item.color;
     const boxGrad = ctx.createLinearGradient(-16, -16, 16, 16);
-    boxGrad.addColorStop(0, lighten(item.color, 42));
-    boxGrad.addColorStop(0.55, item.color);
-    boxGrad.addColorStop(1, darken(item.color, 48));
+    boxGrad.addColorStop(0, isAllPack ? '#ffffff' : lighten(item.color, 42));
+    boxGrad.addColorStop(0.55, boxColor);
+    boxGrad.addColorStop(1, isAllPack ? '#ec4899' : darken(item.color, 48));
     ctx.fillStyle = boxGrad;
     ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = isAllPack ? 3.2 : 2.4;
     roundRect(ctx, -16, -16, 32, 32, 7);
     ctx.fill();
     ctx.stroke();

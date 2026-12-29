@@ -2583,7 +2583,8 @@
     let vx = tip.dirX * speed;
     let vy = tip.dirY * speed;
     const dt = 0.04;
-    const maxSteps = 44;
+    const isPinch = tank.hp < tank.maxHp / 3;
+    const maxSteps = isPinch ? 66 : 44; // 1.5x longer guideline when HP drops below 1/3!
 
     ctx.save();
     for (let i = 0; i < maxSteps; i++) {
@@ -2597,14 +2598,14 @@
 
       if (i % 2 === 0) {
         const progress = i / maxSteps;
-        const alpha = (1 - progress) * 0.85;
-        const r = Math.max(2.2, 4.1 - progress * 1.8);
+        const alpha = (1 - progress) * (isPinch ? 0.94 : 0.85);
+        const r = Math.max(2.2, (isPinch ? 4.4 : 4.1) - progress * 1.8);
         ctx.globalAlpha = alpha;
-        ctx.fillStyle = '#0f172a';
+        ctx.fillStyle = isPinch ? '#450a0a' : '#0f172a';
         ctx.beginPath();
         ctx.arc(x, y, r + 1.0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#ffe66d';
+        ctx.fillStyle = isPinch ? '#ff6b6b' : '#ffe66d';
         ctx.beginPath();
         ctx.arc(x, y, r, 0, Math.PI * 2);
         ctx.fill();

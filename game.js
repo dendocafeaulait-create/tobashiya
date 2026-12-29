@@ -1540,26 +1540,26 @@
     const active = state.tanks[state.turn];
 
     if (state.impactHold.active) {
-      // Hold camera right on the impact crater so players clearly see where it hit!
-      state.camTarget.x = Math.max(240, Math.min(WORLD_W - 240, state.impactHold.x));
-      state.camTarget.y = Math.max(170, Math.min(WORLD_H - 170, state.impactHold.y - 20));
-      state.camTarget.zoom = Math.max(coverZoom * 1.28, Math.min(1.12, coverZoom * 1.62));
+      // Dramatic close-up zoom right onto the impact crater & hit tank!
+      state.camTarget.x = Math.max(180, Math.min(WORLD_W - 180, state.impactHold.x));
+      state.camTarget.y = Math.max(140, Math.min(WORLD_H - 140, state.impactHold.y - 18));
+      state.camTarget.zoom = Math.max(coverZoom * 2.75, Math.min(1.48, coverZoom * 3.15));
     } else if (state.projectiles.length > 0 && state.camMode === 'follow') {
       const p = state.projectiles[0];
-      state.camTarget.x = Math.max(220, Math.min(WORLD_W - 220, p.x));
-      state.camTarget.y = Math.max(160, Math.min(WORLD_H - 160, p.y));
-      state.camTarget.zoom = Math.max(coverZoom * 1.15, Math.min(1.05, coverZoom * 1.45));
+      state.camTarget.x = Math.max(200, Math.min(WORLD_W - 200, p.x));
+      state.camTarget.y = Math.max(150, Math.min(WORLD_H - 150, p.y));
+      state.camTarget.zoom = Math.max(coverZoom * 1.45, Math.min(1.18, coverZoom * 1.85));
     } else if (state.camMode === 'follow' && active && active.alive) {
-      state.camTarget.x = Math.max(260, Math.min(WORLD_W - 260, active.x));
+      state.camTarget.x = Math.max(240, Math.min(WORLD_W - 240, active.x));
       state.camTarget.y = Math.max(180, Math.min(WORLD_H - 180, active.y - 40));
-      state.camTarget.zoom = Math.max(coverZoom * 1.25, Math.min(1.08, coverZoom * 1.65));
+      state.camTarget.zoom = Math.max(coverZoom * 1.5, Math.min(1.15, coverZoom * 1.95));
     } else {
       state.camTarget.x = WORLD_W / 2;
       state.camTarget.y = WORLD_H / 2;
       state.camTarget.zoom = coverZoom * 0.98;
     }
 
-    const lerp = 1 - Math.exp(-dt * (state.impactHold.active ? 7.5 : 5.2));
+    const lerp = 1 - Math.exp(-dt * (state.impactHold.active ? 10.5 : 5.6));
     state.cam.x += (state.camTarget.x - state.cam.x) * lerp;
     state.cam.y += (state.camTarget.y - state.cam.y) * lerp;
     state.cam.zoom += (state.camTarget.zoom - state.cam.zoom) * lerp;

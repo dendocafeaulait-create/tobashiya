@@ -3586,14 +3586,24 @@
 
   window.addEventListener('keydown', (e) => {
     const isSpace = e.code === 'Space' || e.key === ' ';
-    if (isSpace) e.preventDefault();
+    const isUp = e.code === 'ArrowUp' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W';
+    const isDown = e.code === 'ArrowDown' || e.key === 'ArrowDown' || e.key === 's' || e.key === 'S';
+    const isLeft = e.code === 'ArrowLeft' || e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A';
+    const isRight = e.code === 'ArrowRight' || e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D';
+    if (isSpace || isUp || isDown || isLeft || isRight) e.preventDefault();
     if (state.phase !== 'aim') return;
     const active = state.tanks[state.turn];
     if (!active || active.isAI) return;
-    if (e.key === 'ArrowLeft' || e.key === 'a') state.input.left = true;
-    if (e.key === 'ArrowRight' || e.key === 'd') state.input.right = true;
-    if (e.key === 'ArrowUp' || e.key === 'w') state.input.angUp = true;
-    if (e.key === 'ArrowDown' || e.key === 's') state.input.angDown = true;
+    if (isLeft) state.input.left = true;
+    if (isRight) state.input.right = true;
+    if (isUp) {
+      if (!state.input.angUp) audio.play('ui_angle');
+      state.input.angUp = true;
+    }
+    if (isDown) {
+      if (!state.input.angDown) audio.play('ui_angle');
+      state.input.angDown = true;
+    }
     if (e.key === '1') { active.weapon = 0; audio.play('ui_weapon1'); updateHUD(); }
     if (e.key === '2') { active.weapon = 1; audio.play('ui_weapon2'); updateHUD(); }
     if (e.key === '3' && active.item) { active.weapon = 2; audio.play('item_get'); updateHUD(); }
@@ -3609,11 +3619,15 @@
   });
   window.addEventListener('keyup', (e) => {
     const isSpace = e.code === 'Space' || e.key === ' ';
-    if (isSpace) e.preventDefault();
-    if (e.key === 'ArrowLeft' || e.key === 'a') state.input.left = false;
-    if (e.key === 'ArrowRight' || e.key === 'd') state.input.right = false;
-    if (e.key === 'ArrowUp' || e.key === 'w') state.input.angUp = false;
-    if (e.key === 'ArrowDown' || e.key === 's') state.input.angDown = false;
+    const isUp = e.code === 'ArrowUp' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W';
+    const isDown = e.code === 'ArrowDown' || e.key === 'ArrowDown' || e.key === 's' || e.key === 'S';
+    const isLeft = e.code === 'ArrowLeft' || e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A';
+    const isRight = e.code === 'ArrowRight' || e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D';
+    if (isSpace || isUp || isDown || isLeft || isRight) e.preventDefault();
+    if (isLeft) state.input.left = false;
+    if (isRight) state.input.right = false;
+    if (isUp) state.input.angUp = false;
+    if (isDown) state.input.angDown = false;
     if (isSpace && state.charging) {
       state.charging = false;
       fireBtn.classList.remove('charging');

@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='36' fill='%23102338'/%3E%3Cpath d='M35 125h110l-12 22H47z' fill='%232e4057'/%3E%3Crect x='50' y='96' width='80' height='32' rx='10' fill='%23ff6b35'/%3E%3Cpath d='M95 102l48-34 8 11-48 34z' fill='%23ffd166'/%3E%3Ccircle cx='90' cy='96' r='22' fill='%23ff8855'/%3E%3C/svg%3E" />
   <title>POTRIS Mobile</title>
-  <link rel="stylesheet" href="style.css?v=20261229d" />
+  <link rel="stylesheet" href="style.css?v=20261229e" />
 </head>
 <body>
   <div id="app">
@@ -173,8 +173,12 @@
           <div class="option-label">BGM（3種類・対戦中も変更可）</div>
           <select id="menu-bgm-select" class="bgm-select"></select>
           <div class="vol-row menu-vol-row">
-            <label class="vol-label" for="menu-bgm-vol-slider">BGM音量 <strong id="menu-bgm-vol-text">18%</strong></label>
-            <input id="menu-bgm-vol-slider" class="vol-slider" type="range" min="0" max="100" value="18" />
+            <label class="vol-label" for="menu-bgm-vol-slider">BGM音量 <strong id="menu-bgm-vol-text">15%</strong></label>
+            <input id="menu-bgm-vol-slider" class="vol-slider" type="range" min="0" max="100" value="15" />
+          </div>
+          <div class="vol-row menu-vol-row">
+            <label class="vol-label" for="menu-sfx-vol-slider">SE音量 <strong id="menu-sfx-vol-text">90%</strong></label>
+            <input id="menu-sfx-vol-slider" class="vol-slider" type="range" min="0" max="100" value="90" />
           </div>
         </div>
 
@@ -238,7 +242,7 @@
     </div>
   </div>
 
-  <script src="audio.js?v=20261229d"></script>
-  <script src="game.js?v=20261229d"></script>
+  <script src="audio.js?v=20261229e"></script>
+  <script src="game.js?v=20261229e"></script>
 </body>
 </html>

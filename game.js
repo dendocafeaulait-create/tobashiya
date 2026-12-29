@@ -572,6 +572,7 @@
       wheelPhase: 0,
       exhaustTimer: 0,
       slope: 0,
+      hurtTimer: 0,
       alive: true,
       onGround: true,
       recoil: 0
@@ -1212,6 +1213,7 @@
         const isCrit = factor > 0.84;
         const dmg = Math.round(w.damage * factor * giantMult);
         tank.hp = Math.max(0, tank.hp - dmg);
+        tank.hurtTimer = isCrit ? 1.45 : 1.05;
 
         const ang = Math.atan2(dy - 14, dx);
         tank.vx += Math.cos(ang) * w.knockback * factor;
@@ -1463,6 +1465,7 @@
   function updateTankPhysics(tank, dt) {
     if (!tank.alive) return;
     tank.recoil = Math.max(0, tank.recoil - dt * 4.8);
+    tank.hurtTimer = Math.max(0, (tank.hurtTimer || 0) - dt);
     const targetScale = tank.giantTurns > 0 ? 4.5 : 1.0;
     tank.scale += (targetScale - tank.scale) * Math.min(1, dt * 6);
 
@@ -2128,7 +2131,12 @@
     const f = tank.facing;
 
     ctx.save();
-    ctx.translate(tank.x, tank.y);
+    // Tank body shudder/wobble when damaged!
+    const hurtAmt = Math.min(1, tank.hurtTimer || 0);
+    const hurtX = hurtAmt > 0 ? Math.sin(state.time * 68) * 5.2 * hurtAmt * s : 0;
+    const hurtY = hurtAmt > 0 ? Math.cos(state.time * 54) * 3.0 * hurtAmt * s : 0;
+    const hurtRot = hurtAmt > 0 ? Math.sin(state.time * 42) * 0.16 * hurtAmt : 0;
+    ctx.translate(tank.x + hurtX, tank.y + hurtY);
 
     // Active turn ring glow
     if (isActive && state.phase === 'aim') {
@@ -2148,7 +2156,7 @@
       ctx.fill();
     }
 
-    ctx.rotate(tank.slope);
+    ctx.rotate(tank.slope + hurtRot);
     ctx.scale(s, s);
 
     // Ground contact shadow
@@ -2274,8 +2282,46 @@
     ctx.arc(-f * 7 + sway, -43, 2, 0, Math.PI * 2);
     ctx.fill();
 
-    // Giant funny dizzy eyes!
-    if (tank.giantTurns > 0) {
+    // Expressive damaged face (> < wince eyes + wavy mouth + sweat drop!) when hurt!
+    if (hurtAmt > 0) {
+      // Soft hit flash glow
+      if (hurtAmt > 0.72) {
+        ctx.fillStyle = `rgba(255, 255, 255, ${(hurtAmt - 0.72) * 2.2})`;
+        roundRect(ctx, -20, -28, 40, 24, 8);
+        ctx.fill();
+      }
+      // Squeezed "> <" eyes
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      // Left eye ">"
+      ctx.moveTo(-7, -25); ctx.lineTo(-3, -22.5); ctx.lineTo(-7, -20);
+      // Right eye "<"
+      ctx.moveTo(7, -25); ctx.lineTo(3, -22.5); ctx.lineTo(7, -20);
+      ctx.stroke();
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(-7, -25); ctx.lineTo(-3, -22.5); ctx.lineTo(-7, -20);
+      ctx.moveTo(7, -25); ctx.lineTo(3, -22.5); ctx.lineTo(7, -20);
+      ctx.stroke();
+
+      // Grimacing open mouth
+      ctx.fillStyle = '#450a0a';
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.ellipse(0, -14.5, 6.2, 3.2 + Math.sin(state.time * 40) * 0.9, 0, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+
+      // Flying blue sweat drop!
+      const dropOff = (1 - hurtAmt) * 14;
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(f * (13 + dropOff * 0.5), -27 - Math.sin(hurtAmt * Math.PI) * 5, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (tank.giantTurns > 0) {
+      // Giant funny dizzy eyes!
       ctx.fillStyle = '#fff';
       ctx.beginPath();
       ctx.arc(f * 3, -21, 3.2, 0, Math.PI * 2);

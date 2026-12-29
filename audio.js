@@ -1,13 +1,48 @@
-/* POTRIS Mobile Audio Engine
- * - 3 custom MP3 BGM tracks (./bgm/bgm1.mp3 .. bgm3.mp3)
- * - 15 real MP3 battle SFX (./sounds/*.mp3) + 100 synthesized SE fallback
+/* TOBASHIYA Mobile Audio Engine
+ * - 1 Original synthesized heroic brass-rock BGM + 2 custom MP3 BGM tracks
+ * - 16 real MP3 battle SFX (./sounds/*.mp3) + 100 synthesized SE fallback
  */
 (() => {
   'use strict';
 
-  // 3 Custom MP3 BGM Tracks
+  const MIDI_TO_HZ = (n) => 440 * Math.pow(2, (n - 69) / 12);
+
+  // Track 0: Brand-new original heroic arcade brass-rock battle theme in D major (140 BPM, 64 steps)
+  const ORIGINAL_BRASS_BGM = {
+    bpm: 140,
+    // Energetic bouncy brass melody (D major -> F#m/Bm -> G -> A7 lift)
+    lead: [
+      74,0,78,81, 0,79,78,74,  73,0,76,81, 0,78,76,73,
+      71,0,74,78, 0,81,78,74,  79,0,78,74, 71,0,0,0,
+      74,0,78,81, 86,0,85,81,  79,0,83,86, 0,83,81,79,
+      76,0,79,83, 81,0,78,74,  76,78,79,81, 83,0,81,0
+    ],
+    // Secondary sparkle harmony (plays a third/fifth below on accents)
+    harm: [
+      69,0,74,78, 0,74,73,69,  69,0,73,76, 0,73,71,69,
+      67,0,71,74, 0,76,74,71,  74,0,74,69, 67,0,0,0,
+      69,0,74,78, 81,0,80,76,  74,0,79,83, 0,79,76,74,
+      71,0,74,79, 76,0,73,69,  71,73,74,76, 79,0,76,0
+    ],
+    // Punchy driving octave bassline
+    bass: [
+      50,62,50,57, 50,62,50,57,  49,61,49,57, 49,61,49,57,
+      47,59,47,54, 47,59,47,54,  43,55,43,50, 43,55,45,0,
+      50,62,50,57, 50,62,50,57,  43,55,43,50, 43,55,43,50,
+      40,52,40,47, 45,57,45,52,  45,47,49,52, 45,0,45,0
+    ],
+    // 1 = kick, 2 = hat, 3 = snare+hat
+    drums: [
+      1,2,3,2, 1,2,3,2,  1,2,3,2, 1,1,3,2,
+      1,2,3,2, 1,2,3,2,  1,2,3,2, 1,3,1,3,
+      1,2,3,2, 1,2,3,2,  1,2,3,2, 1,1,3,2,
+      1,2,3,2, 1,2,3,2,  1,3,3,1, 3,3,1,3
+    ]
+  };
+
+  // BGM Tracks (Track 0 is our brand-new original arcade brass theme!)
   const BGM_TRACKS = [
-    { id: 0, name: '1. バトルBGM 1', src: './bgm/bgm1.mp3' },
+    { id: 0, name: '1. オリジナル行進曲（飛ばし屋）', synth: true },
     { id: 1, name: '2. バトルBGM 2', src: './bgm/bgm2.mp3' },
     { id: 2, name: '3. バトルBGM 3', src: './bgm/bgm3.mp3' }
   ];
@@ -258,7 +293,7 @@
 
     selectBgm(idx) {
       this.bgmIndex = ((idx % BGM_TRACKS.length) + BGM_TRACKS.length) % BGM_TRACKS.length;
-      if (this.bgmAudio && !this.bgmAudio.paused) {
+      if (this.bgmAudio || this.bgmTimer) {
         this.startBgm();
       }
       return BGM_TRACKS[this.bgmIndex];
@@ -268,7 +303,14 @@
       this.unlock();
       this.stopBgm();
       const track = BGM_TRACKS[this.bgmIndex];
-      if (!track || !track.src) return;
+      if (!track) return;
+
+      if (track.synth) {
+        this._startOriginalBrassBgm();
+        return;
+      }
+
+      if (!track.src) return;
       const el = new Audio(track.src);
       el.loop = true;
       el.preload = 'auto';
@@ -298,7 +340,87 @@
       el.play().catch(() => {});
     }
 
+    _startOriginalBrassBgm() {
+      const data = ORIGINAL_BRASS_BGM;
+      const stepMs = (60 / data.bpm / 2) * 1000;
+      this.bgmStep = 0;
+      this.bgmTimer = setInterval(() => {
+        if (!this.ctx || this.muted || this.bgmMuted || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        const i = this.bgmStep % data.lead.length;
+        const dur = (stepMs / 1000) * 0.88;
+
+        const lead = data.lead[i];
+        const harm = data.harm[i];
+        const bass = data.bass[i];
+        const drum = data.drums[i];
+
+        if (lead > 0) this._brassVoice(MIDI_TO_HZ(lead), now, dur, 0.28);
+        if (harm > 0) this._brassVoice(MIDI_TO_HZ(harm), now, dur * 0.82, 0.14);
+        if (bass > 0) this._bgmOsc(MIDI_TO_HZ(bass), 'triangle', now, dur * 1.05, 0.36);
+
+        if (drum === 1) {
+          this._bgmKick(now);
+        } else if (drum === 2) {
+          this._bgmHat(now);
+        } else if (drum === 3) {
+          this._bgmSnare(now);
+          this._bgmHat(now);
+        }
+        this.bgmStep++;
+      }, stepMs);
+    }
+
+    _brassVoice(freq, start, dur, vol) {
+      // Warm detuned dual-oscillator arcade synth brass through dynamic lowpass filter
+      const osc1 = this.ctx.createOscillator();
+      const osc2 = this.ctx.createOscillator();
+      const filt = this.ctx.createBiquadFilter();
+      const g = this.ctx.createGain();
+      osc1.type = 'sawtooth';
+      osc2.type = 'square';
+      osc1.frequency.setValueAtTime(freq, start);
+      osc2.frequency.setValueAtTime(freq * 1.004, start); // slight bright brass detune
+      filt.type = 'lowpass';
+      filt.frequency.setValueAtTime(freq * 4.5, start);
+      filt.frequency.exponentialRampToValueAtTime(Math.max(400, freq * 1.6), start + dur);
+      g.gain.setValueAtTime(0.001, start);
+      g.gain.linearRampToValueAtTime(vol, start + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, start + dur);
+      osc1.connect(filt);
+      osc2.connect(filt);
+      filt.connect(g);
+      g.connect(this.bgmGain);
+      osc1.start(start);
+      osc2.start(start);
+      osc1.stop(start + dur + 0.02);
+      osc2.stop(start + dur + 0.02);
+    }
+
+    _bgmSnare(start) {
+      const len = Math.floor(this.ctx.sampleRate * 0.09);
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.8);
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.value = 1800;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.2, start);
+      g.gain.exponentialRampToValueAtTime(0.001, start + 0.09);
+      src.connect(filt);
+      filt.connect(g);
+      g.connect(this.bgmGain);
+      src.start(start);
+    }
+
     stopBgm() {
+      if (this.bgmTimer) {
+        clearInterval(this.bgmTimer);
+        this.bgmTimer = null;
+      }
       if (this.bgmSourceNode) {
         try { this.bgmSourceNode.disconnect(); } catch (_) {}
         this.bgmSourceNode = null;

@@ -2585,6 +2585,8 @@
     const dt = 0.04;
     const isPinch = tank.hp < tank.maxHp / 3;
     const maxSteps = isPinch ? 66 : 44; // 1.5x longer guideline when HP drops below 1/3!
+    // Compensate dot size for zoomed-out overview camera so it stays thick & crisp on iPhone!
+    const zoomBoost = Math.max(1.0, Math.min(3.4, 0.78 / Math.max(0.14, state.cam.zoom)));
 
     ctx.save();
     for (let i = 0; i < maxSteps; i++) {
@@ -2598,12 +2600,12 @@
 
       if (i % 2 === 0) {
         const progress = i / maxSteps;
-        const alpha = (1 - progress) * (isPinch ? 0.94 : 0.85);
-        const r = Math.max(2.2, (isPinch ? 4.4 : 4.1) - progress * 1.8);
+        const alpha = (1 - progress * 0.65) * (isPinch ? 0.96 : 0.92);
+        const r = Math.max(3.6, (isPinch ? 5.6 : 5.0) - progress * 1.6) * zoomBoost;
         ctx.globalAlpha = alpha;
         ctx.fillStyle = isPinch ? '#450a0a' : '#0f172a';
         ctx.beginPath();
-        ctx.arc(x, y, r + 1.0, 0, Math.PI * 2);
+        ctx.arc(x, y, r + 1.5 * zoomBoost, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = isPinch ? '#ff6b6b' : '#ffe66d';
         ctx.beginPath();

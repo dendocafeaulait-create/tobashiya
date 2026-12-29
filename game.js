@@ -578,18 +578,27 @@
     };
   }
 
-  // Ragnarok Online style damage popup!
+  // Ragnarok Online style cascading damage waterfall popup!
   function spawnRONumber(x, y, text, kind = 'normal') {
-    const spread = (Math.random() - 0.5) * 34;
+    // Push any nearby active numbers upward so multi-hits cascade cleanly like a waterfall!
+    let nearby = 0;
+    for (const n of state.roNumbers) {
+      if (Math.abs(n.x - x) < 88) {
+        n.y -= 36;
+        nearby++;
+      }
+    }
+    const spread = (Math.random() - 0.5) * 26;
+    const baseVy = kind === 'crit' ? -245 : kind === 'heal' ? -170 : -205;
     state.roNumbers.push({
       x: x + spread,
-      y,
-      vx: spread * 1.4,
-      vy: kind === 'crit' ? -220 : kind === 'heal' ? -150 : -185,
+      y: y - Math.min(180, nearby * 6),
+      vx: spread * 0.9,
+      vy: baseVy - Math.min(90, nearby * 12),
       text: String(text),
       kind, // normal | crit | heal | giant | label
       age: 0,
-      maxAge: kind === 'crit' ? 1.45 : 1.25
+      maxAge: kind === 'crit' ? 1.55 : 1.38
     });
   }
 
@@ -3504,6 +3513,8 @@
   document.getElementById('btn-refresh-hud').addEventListener('click', clearCacheAndReload);
 
   window.addEventListener('keydown', (e) => {
+    const isSpace = e.code === 'Space' || e.key === ' ';
+    if (isSpace) e.preventDefault();
     if (state.phase !== 'aim') return;
     const active = state.tanks[state.turn];
     if (!active || active.isAI) return;
@@ -3514,26 +3525,34 @@
     if (e.key === '1') { active.weapon = 0; audio.play('ui_weapon1'); updateHUD(); }
     if (e.key === '2') { active.weapon = 1; audio.play('ui_weapon2'); updateHUD(); }
     if (e.key === '3' && active.item) { active.weapon = 2; audio.play('item_get'); updateHUD(); }
-    if (e.key === ' ' && !state.charging) {
-      e.preventDefault();
+    if (isSpace && !e.repeat && !state.charging) {
       audio.unlock();
       state.charging = true;
+      state.chargeResetDone = true;
       state.chargeStart = performance.now() - 260;
-      state.chargeValue = 12;
+      state.chargeValue = 18;
       state.chargeDir = 1;
       fireBtn.classList.add('charging');
     }
   });
   window.addEventListener('keyup', (e) => {
+    const isSpace = e.code === 'Space' || e.key === ' ';
+    if (isSpace) e.preventDefault();
     if (e.key === 'ArrowLeft' || e.key === 'a') state.input.left = false;
     if (e.key === 'ArrowRight' || e.key === 'd') state.input.right = false;
     if (e.key === 'ArrowUp' || e.key === 'w') state.input.angUp = false;
     if (e.key === 'ArrowDown' || e.key === 's') state.input.angDown = false;
-    if (e.key === ' ' && state.charging) {
+    if (isSpace && state.charging) {
       state.charging = false;
       fireBtn.classList.remove('charging');
       const active = state.tanks[state.turn];
-      if (active && !active.isAI && state.phase === 'aim') fireTankWeapon(active);
+      if (active && !active.isAI && state.phase === 'aim') {
+        const locked = Math.max(12, Math.min(100, Math.round(state.chargeValue)));
+        active.power = locked;
+        powerVal.textContent = `${locked}%`;
+        powerFill.style.width = `${locked}%`;
+        fireTankWeapon(active);
+      }
     }
   });
 

@@ -2654,25 +2654,23 @@
     if (!tank || !tank.alive || tank.isAI || state.phase !== 'aim') return;
     const tip = getBarrelTip(tank);
     const w = getSelectedWeapon(tank);
-    // High-power reference speed (~88%) so the guide arc stays gentle and aligns smoothly
-    // with high/max-power shots instead of bending steeply down at the tip!
-    const REF_POWER = 88;
-    const speed = (MIN_POWER_SPEED + (REF_POWER / 100) * (MAX_POWER_SPEED - MIN_POWER_SPEED)) * w.speedMult;
+    // Ultra-gentle max-power sightline (minimal curve drop) so aiming direction is crystal clear!
+    const speed = MAX_POWER_SPEED * w.speedMult;
 
     let x = tip.x;
     let y = tip.y;
     let vx = tip.dirX * speed;
     let vy = tip.dirY * speed;
-    const dt = 0.036;
+    const dt = 0.032;
     const isPinch = tank.hp < tank.maxHp / 3;
-    const maxSteps = isPinch ? 51 : 34; // Gentle arc; 1.5x longer when HP < 1/3!
+    const maxSteps = isPinch ? 36 : 24; // 1.5x longer when HP < 1/3!
     // Compensate dot size for zoomed-out overview camera so it stays thick & crisp on iPhone!
     const zoomBoost = Math.max(1.0, Math.min(3.4, 0.78 / Math.max(0.14, state.cam.zoom)));
 
     ctx.save();
     for (let i = 0; i < maxSteps; i++) {
-      vx += state.wind * WIND_ACCEL * w.windMult * dt;
-      vy += GRAVITY * dt;
+      vx += state.wind * WIND_ACCEL * w.windMult * 0.35 * dt;
+      vy += GRAVITY * 0.22 * dt;
       x += vx * dt;
       y += vy * dt;
 

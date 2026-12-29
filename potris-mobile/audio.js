@@ -144,8 +144,10 @@
       // Load saved volumes (default BGM gently balanced at 18%)
       const savedBgm = parseFloat(localStorage.getItem('potris_bgm_vol'));
       const savedSfx = parseFloat(localStorage.getItem('potris_sfx_vol'));
-      this.bgmVolume = Number.isFinite(savedBgm) ? Math.max(0, Math.min(1, savedBgm)) : 0.18;
+      this.bgmVolume = Number.isFinite(savedBgm) ? Math.max(0, Math.min(1, savedBgm)) : 0.15;
       this.sfxVolume = Number.isFinite(savedSfx) ? Math.max(0, Math.min(1, savedSfx)) : 0.90;
+      this.bgmSourceNode = null;
+      this.bgmUsingGainNode = false;
       // Optional real MP3 samples (e.g. from 効果音ラボ placed in ./sounds/<id>.mp3)
       this.sampleBuffers = new Map();
       this._preloadStarted = false;
@@ -238,9 +240,9 @@
       this.bgmVolume = Math.max(0, Math.min(1, v));
       try { localStorage.setItem('potris_bgm_vol', String(this.bgmVolume)); } catch (_) {}
       if (this.bgmGain && this.ctx && !this.bgmMuted) {
-        this.bgmGain.gain.setTargetAtTime(this.bgmVolume, this.ctx.currentTime, 0.03);
+        this.bgmGain.gain.setTargetAtTime(this.bgmVolume, this.ctx.currentTime, 0.02);
       }
-      if (this.bgmAudio) {
+      if (this.bgmAudio && !this.bgmUsingGainNode) {
         this.bgmAudio.volume = this.bgmVolume;
       }
     }
@@ -269,13 +271,38 @@
       const el = new Audio(track.src);
       el.loop = true;
       el.preload = 'auto';
-      el.volume = this.bgmVolume;
+      el.playsInline = true;
       el.muted = this.muted || this.bgmMuted;
+
+      // IMPORTANT FOR iPhone Safari:
+      // iOS ignores HTMLAudioElement.volume (always plays at 100%).
+      // Route through Web Audio GainNode so BGM volume slider ACTUALLY works on iPhone!
+      this.bgmUsingGainNode = false;
+      if (this.ctx && this.bgmGain) {
+        try {
+          const srcNode = this.ctx.createMediaElementSource(el);
+          srcNode.connect(this.bgmGain);
+          this.bgmSourceNode = srcNode;
+          this.bgmUsingGainNode = true;
+          this.bgmGain.gain.setValueAtTime(this.bgmMuted ? 0 : this.bgmVolume, this.ctx.currentTime);
+          el.volume = 1.0;
+        } catch (_) {
+          el.volume = this.bgmVolume;
+        }
+      } else {
+        el.volume = this.bgmVolume;
+      }
+
       this.bgmAudio = el;
       el.play().catch(() => {});
     }
 
     stopBgm() {
+      if (this.bgmSourceNode) {
+        try { this.bgmSourceNode.disconnect(); } catch (_) {}
+        this.bgmSourceNode = null;
+      }
+      this.bgmUsingGainNode = false;
       if (this.bgmAudio) {
         this.bgmAudio.pause();
         this.bgmAudio.currentTime = 0;

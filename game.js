@@ -1149,16 +1149,26 @@
       });
     }
 
-    // Meteor item spawns 3 blazing meteors falling onto the zone!
+    // Meteor item spawns 1 COLOSSAL blazing fireball that slowly drifts, locks on, then dives supersonically!
     if (w.effect === 'meteor') {
       audio.play('item_meteor');
-      for (let i = -1; i <= 1; i++) {
-        state.pendingMeteors.push({
-          delay: (i + 1) * 0.25,
-          ownerId,
-          targetX: Math.max(80, Math.min(WORLD_W - 80, x + i * 72))
-        });
+      const enemies = state.tanks.filter((t) => t.alive && t.id !== ownerId);
+      let target = enemies[0] || state.tanks[ownerId];
+      let bestD = Infinity;
+      for (const e of enemies) {
+        const d = Math.abs(e.x - x);
+        if (d < bestD) { bestD = d; target = e; }
       }
+      const tx = target ? target.x : x;
+      const ty = target ? (target.y - 16 * target.scale) : y;
+      state.lockOn = { active: true, x: tx, y: ty, timer: 2.0 };
+      state.pendingMeteors.push({
+        delay: 0.22,
+        ownerId,
+        targetX: tx,
+        targetY: ty,
+        superMeteor: true
+      });
     }
 
     // Check if explosion hits any crate -> grab it!
@@ -1625,7 +1635,28 @@
       m.delay -= dt;
       if (m.delay <= 0) {
         state.pendingMeteors.splice(i, 1);
-        if (m.isMissile) {
+        if (m.superMeteor) {
+          // Spawn huge fireball high in the sky — starts drifting slowly, then locks on & accelerates wildly!
+          const startX = Math.max(120, Math.min(WORLD_W - 120, m.targetX - 240));
+          state.projectiles.push({
+            ownerId: m.ownerId,
+            weapon: {
+              name: '超巨大メテオ', shape: 'meteor', damage: 420, radius: 96, splash: 140,
+              color: '#ff6b35', trail: '#ffbe0b', windMult: 0, knockback: 420,
+              sfxExp: 'exp_mega', sfxRate: 0.86, sfxGain: 1.2
+            },
+            x: startX,
+            y: 95,
+            vx: 95,
+            vy: 38,
+            age: 0.2,
+            bouncesLeft: 0,
+            hasSplit: true,
+            superMeteor: { tx: m.targetX, ty: m.targetY, lockTime: 0.72, locked: false },
+            trail: [],
+            spin: 0
+          });
+        } else if (m.isMissile) {
           state.projectiles.push({
             ownerId: m.ownerId,
             weapon: m.weapon,
@@ -1744,7 +1775,31 @@
 
         for (let s = 0; s < subSteps; s++) {
           p.age += sdt;
-          if (p.homing) {
+          if (p.superMeteor) {
+            // Phase 1: slow ominous drift in the sky; Phase 2: LOCK ON & supersonic dive!
+            if (p.age < p.superMeteor.lockTime) {
+              p.vx *= 0.992;
+              p.vy += 28 * sdt;
+            } else {
+              if (!p.superMeteor.locked) {
+                p.superMeteor.locked = true;
+                audio.play('ui_lockon');
+                audio.play('shot_rocket');
+              }
+              const dx = p.superMeteor.tx - p.x;
+              const dy = p.superMeteor.ty - p.y;
+              const targetAng = Math.atan2(dy, dx);
+              const curAng = Math.atan2(p.vy, p.vx);
+              let diff = targetAng - curAng;
+              while (diff > Math.PI) diff -= Math.PI * 2;
+              while (diff < -Math.PI) diff += Math.PI * 2;
+              const nextAng = curAng + Math.max(-9.5 * sdt, Math.min(9.5 * sdt, diff));
+              const curSpd = Math.hypot(p.vx, p.vy);
+              const nextSpd = Math.min(1280, curSpd + 1650 * sdt);
+              p.vx = Math.cos(nextAng) * nextSpd;
+              p.vy = Math.sin(nextAng) * nextSpd;
+            }
+          } else if (p.homing) {
             if (p.age < p.homing.turnDelay) {
               // Phase 1: crisp upward boost fanning slightly outward
               p.vy -= 140 * sdt;
@@ -2554,20 +2609,42 @@
       ctx.textBaseline = 'middle';
       ctx.fillText('BIG', 0, 0.5);
     } else if (shape === 'meteor') {
-      // Blazing comet rock
-      ctx.fillStyle = '#ff5400';
+      // COLOSSAL blazing fireball meteor!
+      const pulse = 1 + Math.sin(state.time * 24) * 0.08;
+      ctx.scale(2.55 * pulse, 2.55 * pulse);
+      // Outer crimson flame wake
+      const tg = ctx.createLinearGradient(6, 0, -34, 0);
+      tg.addColorStop(0, 'rgba(255, 190, 11, 0.95)');
+      tg.addColorStop(0.45, 'rgba(255, 84, 0, 0.78)');
+      tg.addColorStop(1, 'rgba(208, 0, 0, 0)');
+      ctx.fillStyle = tg;
       ctx.beginPath();
-      ctx.moveTo(6, -10);
-      ctx.lineTo(-26, 0);
-      ctx.lineTo(6, 10);
+      ctx.moveTo(4, -12);
+      ctx.lineTo(-34 - Math.random() * 10, 0);
+      ctx.lineTo(4, 12);
       ctx.closePath();
       ctx.fill();
-      ctx.fillStyle = '#4a3f35';
-      ctx.strokeStyle = '#ffbe0b';
-      ctx.lineWidth = 2;
+      // Glowing corona halo
+      const hg = ctx.createRadialGradient(0, 0, 4, 0, 0, 18);
+      hg.addColorStop(0, 'rgba(255, 255, 220, 0.95)');
+      hg.addColorStop(0.45, 'rgba(255, 120, 0, 0.72)');
+      hg.addColorStop(1, 'rgba(220, 38, 38, 0)');
+      ctx.fillStyle = hg;
       ctx.beginPath();
-      ctx.arc(0, 0, 10, 0, Math.PI * 2);
+      ctx.arc(0, 0, 18, 0, Math.PI * 2);
+      ctx.fill();
+      // Molten volcanic rock core
+      ctx.fillStyle = '#3b1d12';
+      ctx.strokeStyle = '#ffbe0b';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 10.5, 0, Math.PI * 2);
       ctx.fill(); ctx.stroke();
+      // White-hot leading rim
+      ctx.fillStyle = '#fff8d6';
+      ctx.beginPath();
+      ctx.arc(4, -2, 4.2, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     ctx.restore();
@@ -2577,18 +2654,18 @@
     if (!tank || !tank.alive || tank.isAI || state.phase !== 'aim') return;
     const tip = getBarrelTip(tank);
     const w = getSelectedWeapon(tank);
-    // Fixed reference power (~62%) so the guide line shows launch angle & wind curve
-    // WITHOUT stretching/shrinking when charging FIRE power!
-    const REF_POWER = 62;
+    // High-power reference speed (~88%) so the guide arc stays gentle and aligns smoothly
+    // with high/max-power shots instead of bending steeply down at the tip!
+    const REF_POWER = 88;
     const speed = (MIN_POWER_SPEED + (REF_POWER / 100) * (MAX_POWER_SPEED - MIN_POWER_SPEED)) * w.speedMult;
 
     let x = tip.x;
     let y = tip.y;
     let vx = tip.dirX * speed;
     let vy = tip.dirY * speed;
-    const dt = 0.04;
+    const dt = 0.036;
     const isPinch = tank.hp < tank.maxHp / 3;
-    const maxSteps = isPinch ? 66 : 44; // 1.5x longer guideline when HP drops below 1/3!
+    const maxSteps = isPinch ? 51 : 34; // Gentle arc; 1.5x longer when HP < 1/3!
     // Compensate dot size for zoomed-out overview camera so it stays thick & crisp on iPhone!
     const zoomBoost = Math.max(1.0, Math.min(3.4, 0.78 / Math.max(0.14, state.cam.zoom)));
 

@@ -106,6 +106,7 @@
     // 79-100: 演出・状態・ギャグ音
     { id: 'fx_ro_hit', name: '79 RO風ヒット音', cat: '演出', type: 'sweep', p1: 920, p2: 240, d: 0.08, g: 0.18, wave: 'square' },
     { id: 'fx_ro_crit', name: '80 RO風クリティカル', cat: '演出', type: 'chord', p1: 1046, p2: 1568, d: 0.18, g: 0.2 },
+    { id: 'fx_kaishin', name: '会心の一撃!', cat: '演出', type: 'kaishin', p1: 1046, p2: 2093, d: 0.52, g: 0.28 },
     { id: 'fx_turn_p1', name: '81 P1ターン開始', cat: '演出', type: 'chord', p1: 523, p2: 659, d: 0.18, g: 0.13 },
     { id: 'fx_turn_p2', name: '82 P2/CPUターン開始', cat: '演出', type: 'chord', p1: 440, p2: 554, d: 0.18, g: 0.13 },
     { id: 'fx_wind_change', name: '83 風変化ビューン', cat: '演出', type: 'noise', p1: 1100, p2: 340, d: 0.32, g: 0.1 },
@@ -460,6 +461,17 @@
         case 'chord':
           this._osc('triangle', s.p1, s.p1, now, s.d, s.g * 0.8, out);
           this._osc('triangle', s.p2, s.p2, now + 0.04, s.d, s.g * 0.8, out);
+          break;
+        case 'kaishin':
+          // Iconic JRPG critical-hit ("会心の一撃!") punch + gleaming metallic flash chord!
+          this._osc('sine', 160, 38, now, 0.28, s.g * 1.15, out);
+          this._noise(0.09, 2800, 420, now, s.g * 0.9, out);
+          [1046, 1318, 1568, 2093].forEach((freq, idx) => {
+            const t = now + idx * 0.028;
+            this._osc('square', freq, freq * 1.02, t, 0.16, s.g * 0.42, out);
+            this._osc('triangle', freq * 2, freq * 1.98, t, 0.34, s.g * 0.36, out);
+          });
+          this._osc('sine', 2637, 1975, now + 0.08, 0.44, s.g * 0.38, out);
           break;
         case 'sparkle':
           [0, 0.055, 0.11, 0.165].forEach((off, idx) => {

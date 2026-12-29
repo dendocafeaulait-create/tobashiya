@@ -245,8 +245,8 @@
     playerCount: 2,
     diff: ['very_easy', 'easy', 'normal', 'hard'].includes(savedDiff) ? savedDiff : 'easy',
     tank: 'cannon',
-    stage: 0,
-    windMode: 'gentle' // 'gentle' | 'none'
+    stage: 3, // default: ヒマラヤ
+    windMode: 'none' // default: 風なし
   };
 
   const state = {

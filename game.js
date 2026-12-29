@@ -1051,13 +1051,15 @@
     state.screenFlash = isMega ? 0.62 : isBig ? 0.40 : 0.24;
     state.hitStop = isMega ? 0.075 : isBig ? 0.048 : 0.025;
 
-    // Lock impact camera so player clearly sees where the shot landed!
+    // Lock impact camera with intensity scaled by whether a tank was actually near the blast!
+    const nearTankHit = state.tanks.some((t) => t.alive && Math.hypot(t.x - x, (t.y - 14 * t.scale) - y) <= w.splash + 45 * t.scale);
     state.impactHold = {
       active: true,
-      timer: isMega ? 1.55 : 1.28,
+      timer: isMega ? 1.55 : nearTankHit ? 1.38 : 1.05,
       x,
       y,
-      radius: w.radius
+      radius: w.radius,
+      hitTank: nearTankHit
     };
 
     // 1. Additive fireball core
@@ -1542,28 +1544,58 @@
   function updateCamera(dt) {
     const coverZoom = Math.min(state.viewW / WORLD_W, state.viewH / WORLD_H);
     const active = state.tanks[state.turn];
+    let camSpeed = 4.6;
 
     if (state.impactHold.active) {
-      // Dramatic close-up zoom right onto the impact crater & hit tank!
-      state.camTarget.x = Math.max(180, Math.min(WORLD_W - 180, state.impactHold.x));
-      state.camTarget.y = Math.max(140, Math.min(WORLD_H - 140, state.impactHold.y - 18));
-      state.camTarget.zoom = Math.max(coverZoom * 2.75, Math.min(1.48, coverZoom * 3.15));
+      // Phase 3 (Impact & Release):
+      // Near/direct tank hit holds a crisp close-up; empty ground hit stays calm so real hits feel startling!
+      const holdZoom = state.impactHold.hitTank
+        ? Math.max(coverZoom * 2.15, Math.min(1.26, coverZoom * 2.42))
+        : Math.max(coverZoom * 1.45, Math.min(0.95, coverZoom * 1.62));
+      state.camTarget.x = Math.max(190, Math.min(WORLD_W - 190, state.impactHold.x));
+      state.camTarget.y = Math.max(150, Math.min(WORLD_H - 150, state.impactHold.y - 18));
+      state.camTarget.zoom = holdZoom;
+      camSpeed = state.impactHold.hitTank ? 6.2 : 4.2;
     } else if (state.projectiles.length > 0 && state.camMode === 'follow') {
       const p = state.projectiles[0];
-      state.camTarget.x = Math.max(200, Math.min(WORLD_W - 200, p.x));
-      state.camTarget.y = Math.max(150, Math.min(WORLD_H - 150, p.y));
-      state.camTarget.zoom = Math.max(coverZoom * 1.45, Math.min(1.18, coverZoom * 1.85));
+      // Phase 1 & 2 (Psychology: Looming Effect / Anticipation before impact!):
+      // Check if a descending projectile is closing in on any tank (or terrain ahead)
+      let loom = 0;
+      let focusX = p.x + p.vx * 0.14;
+      let focusY = p.y + p.vy * 0.10;
+      for (const t of state.tanks) {
+        if (!t.alive || (p.age < 0.35 && t.id === p.ownerId)) continue;
+        const d = Math.hypot(p.x - t.x, p.y - (t.y - 14 * t.scale));
+        if (d < 340) {
+          // Ease-in anticipation zoom as the shell closes in BEFORE it hits!
+          const tNear = 1 - Math.max(0, Math.min(1, (d - 45) / 295));
+          const eased = tNear * tNear * (3 - 2 * tNear);
+          if (eased > loom) {
+            loom = eased;
+            // Lead gaze gently toward the midpoint between shell and target tank
+            focusX = p.x + (t.x - p.x) * (0.35 + eased * 0.35);
+            focusY = p.y + ((t.y - 14 * t.scale) - p.y) * (0.35 + eased * 0.35);
+          }
+        }
+      }
+      const baseFollowZoom = Math.max(coverZoom * 1.32, Math.min(0.95, coverZoom * 1.52));
+      const peakLoomZoom = Math.max(coverZoom * 2.38, Math.min(1.36, coverZoom * 2.68));
+      state.camTarget.x = Math.max(200, Math.min(WORLD_W - 200, focusX));
+      state.camTarget.y = Math.max(150, Math.min(WORLD_H - 150, focusY));
+      state.camTarget.zoom = baseFollowZoom + (peakLoomZoom - baseFollowZoom) * loom;
+      camSpeed = 5.2 + loom * 3.8;
     } else if (state.camMode === 'follow' && active && active.alive) {
       state.camTarget.x = Math.max(240, Math.min(WORLD_W - 240, active.x));
       state.camTarget.y = Math.max(180, Math.min(WORLD_H - 180, active.y - 40));
-      state.camTarget.zoom = Math.max(coverZoom * 1.5, Math.min(1.15, coverZoom * 1.95));
+      state.camTarget.zoom = Math.max(coverZoom * 1.4, Math.min(1.08, coverZoom * 1.72));
     } else {
       state.camTarget.x = WORLD_W / 2;
       state.camTarget.y = WORLD_H / 2;
       state.camTarget.zoom = coverZoom * 0.98;
+      camSpeed = 3.6; // smooth unhurried glide back out to overview
     }
 
-    const lerp = 1 - Math.exp(-dt * (state.impactHold.active ? 10.5 : 5.6));
+    const lerp = 1 - Math.exp(-dt * camSpeed);
     state.cam.x += (state.camTarget.x - state.cam.x) * lerp;
     state.cam.y += (state.camTarget.y - state.cam.y) * lerp;
     state.cam.zoom += (state.camTarget.zoom - state.cam.zoom) * lerp;

@@ -1709,7 +1709,8 @@
 
       if (state.charging) {
         if (performance.now() - state.chargeStart > 220) {
-          state.chargeValue += state.chargeDir * 95 * dt;
+          // Crisp, controllable sweep speed (56%/s instead of 95%/s) so releasing FIRE stops dead-on!
+          state.chargeValue += state.chargeDir * 56 * dt;
           if (state.chargeValue >= 100) {
             state.chargeValue = 100;
             state.chargeDir = -1;
@@ -1718,7 +1719,10 @@
             state.chargeValue = 12;
             state.chargeDir = 1;
           }
-          active.power = Math.round(state.chargeValue);
+          const snapped = Math.round(state.chargeValue);
+          active.power = snapped;
+          powerVal.textContent = `${snapped}%`;
+          powerFill.style.width = `${snapped}%`;
         }
       }
       updateHUD();
@@ -3337,16 +3341,15 @@
     e.preventDefault();
     state.charging = false;
     fireBtn.classList.remove('charging');
-    state.turnTimer = TURN_TIME_LIMIT;
-    state.lastCountSec = TURN_TIME_LIMIT;
-    state.phaseWatchdog = 0;
-    state.projectiles = [];
-    state.pendingShots = [];
-    state.pendingMeteors = [];
-    state.impactHold.active = false;
-    state.lockOn.active = false;
     const active = state.tanks[state.turn];
-    if (active && !active.isAI && state.phase === 'aim') fireTankWeapon(active);
+    if (active && !active.isAI && state.phase === 'aim') {
+      // Lock exact displayed integer power instantly on release (zero overshoot/inertia!)
+      const locked = Math.max(12, Math.min(100, Math.round(state.chargeValue)));
+      active.power = locked;
+      powerVal.textContent = `${locked}%`;
+      powerFill.style.width = `${locked}%`;
+      fireTankWeapon(active);
+    }
   };
   fireBtn.addEventListener('pointerup', releaseFire);
   fireBtn.addEventListener('pointercancel', releaseFire);

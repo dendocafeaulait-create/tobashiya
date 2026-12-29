@@ -267,6 +267,7 @@
     pendingMeteors: [],
     lockOn: { active: false, x: 0, y: 0, timer: 0 },
     screenKO: null,
+    kaishinFlash: 0,
     turnTimer: TURN_TIME_LIMIT,
     lastCountSec: 10,
     phaseWatchdog: 0,
@@ -1279,9 +1280,12 @@
     updateHUD();
   }
 
-  // Smash-Bros style Screen KO overlay when a pinpoint direct hit lands!
+  // Smash-Bros style Screen KO + JRPG "会心の一撃!" flash overlay on pinpoint direct hits!
   function triggerScreenKO(tank, dmg) {
     if (state.screenKO && state.screenKO.t < 0.8) return;
+    audio.play('fx_kaishin');
+    state.screenFlash = 0.92;
+    state.kaishinFlash = 0.62;
     const cracks = [];
     const spokes = 11;
     for (let i = 0; i < spokes; i++) {
@@ -1565,6 +1569,7 @@
     state.cam.zoom += (state.camTarget.zoom - state.cam.zoom) * lerp;
     state.shake = Math.max(0, state.shake - dt * 26);
     state.screenFlash = Math.max(0, state.screenFlash - dt * 2.4);
+    state.kaishinFlash = Math.max(0, state.kaishinFlash - dt * 1.85);
   }
 
   function screenToWorld(clientX, clientY) {
@@ -2944,8 +2949,38 @@
 
     // Screen flash on big explosions
     if (state.screenFlash > 0) {
-      ctx.fillStyle = `rgba(255, 244, 214, ${state.screenFlash * 0.55})`;
+      ctx.fillStyle = `rgba(255, 248, 220, ${state.screenFlash * 0.68})`;
       ctx.fillRect(0, 0, state.viewW, state.viewH);
+    }
+
+    // Dazzling JRPG "会心の一撃!" starburst flash rays!
+    if (state.kaishinFlash > 0) {
+      const kf = state.kaishinFlash / 0.62;
+      const cx = state.viewW / 2;
+      const cy = state.viewH / 2;
+      const maxR = Math.hypot(cx, cy) * 1.2;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = Math.min(1, kf * 1.2);
+      ctx.translate(cx, cy);
+      ctx.rotate((1 - kf) * 0.45);
+      const rays = 12;
+      for (let i = 0; i < rays; i++) {
+        ctx.rotate((Math.PI * 2) / rays);
+        const w = i % 2 === 0 ? 28 : 13;
+        const rg = ctx.createLinearGradient(0, 0, maxR, 0);
+        rg.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+        rg.addColorStop(0.35, 'rgba(255, 224, 102, 0.65)');
+        rg.addColorStop(1, 'rgba(255, 160, 0, 0)');
+        ctx.fillStyle = rg;
+        ctx.beginPath();
+        ctx.moveTo(0, -w);
+        ctx.lineTo(maxR, 0);
+        ctx.lineTo(0, w);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
     }
 
     // Smash-Bros style Screen KO close-up & cracked glass overlay!
@@ -3051,15 +3086,15 @@
           ctx.stroke();
         }
 
-        // Giant RO-style damage callout right on the cracked glass!
+        // Giant JRPG-style critical callout right on the cracked glass!
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.font = '900 32px -apple-system, sans-serif';
+        ctx.font = '900 34px -apple-system, "Hiragino Sans", sans-serif';
         ctx.strokeStyle = '#450a0a';
-        ctx.lineWidth = 7;
-        ctx.strokeText('DIRECT HIT!!', 0, -90);
+        ctx.lineWidth = 8;
+        ctx.strokeText('会心の一撃！', 0, -92);
         ctx.fillStyle = '#ffe066';
-        ctx.fillText('DIRECT HIT!!', 0, -90);
+        ctx.fillText('会心の一撃！', 0, -92);
 
         ctx.font = '900 54px -apple-system, sans-serif';
         ctx.strokeStyle = '#450a0a';

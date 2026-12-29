@@ -351,39 +351,47 @@
 
     _startOriginalBrassBgm() {
       const data = ORIGINAL_BRASS_BGM;
-      const stepMs = (60 / data.bpm / 2) * 1000;
+      const stepSec = 60 / data.bpm / 2;
       this.bgmStep = 0;
-      let lastTick = performance.now();
+      this._nextNoteTime = this.ctx.currentTime + 0.06;
+      const scheduleAhead = 0.16;
+
       this.bgmTimer = setInterval(() => {
-        if (document.hidden || !this.ctx || this.muted || this.bgmMuted || this.ctx.state !== 'running') return;
-        const tNow = performance.now();
-        // Prevent iOS Safari background/throttled setInterval bursts ("ガガガガ")!
-        if (tNow - lastTick < stepMs * 0.72) return;
-        lastTick = tNow;
-
-        const now = this.ctx.currentTime;
-        const i = this.bgmStep % data.lead.length;
-        const dur = (stepMs / 1000) * 0.85;
-
-        const lead = data.lead[i];
-        const harm = data.harm[i];
-        const bass = data.bass[i];
-        const drum = data.drums[i];
-
-        if (lead > 0) this._brassVoice(MIDI_TO_HZ(lead), now, dur, 0.24);
-        if (harm > 0) this._brassVoice(MIDI_TO_HZ(harm), now, dur * 0.8, 0.11);
-        if (bass > 0) this._bgmOsc(MIDI_TO_HZ(bass), 'triangle', now, dur * 1.0, 0.32);
-
-        if (drum === 1) {
-          this._bgmKick(now);
-        } else if (drum === 2) {
-          this._bgmHat(now);
-        } else if (drum === 3) {
-          this._bgmSnare(now);
-          this._bgmHat(now);
+        if (document.hidden || !this.ctx || this.muted || this.bgmMuted || this.ctx.state !== 'running') {
+          if (this.ctx) this._nextNoteTime = this.ctx.currentTime + 0.06;
+          return;
         }
-        this.bgmStep++;
-      }, stepMs);
+        // Reset pointer cleanly if the tab was paused/stalled so notes never burst!
+        if (this._nextNoteTime < this.ctx.currentTime - 0.1) {
+          this._nextNoteTime = this.ctx.currentTime + 0.05;
+        }
+        while (this._nextNoteTime < this.ctx.currentTime + scheduleAhead) {
+          const t = this._nextNoteTime;
+          const i = this.bgmStep % data.lead.length;
+          const dur = stepSec * 0.86;
+
+          const lead = data.lead[i];
+          const harm = data.harm[i];
+          const bass = data.bass[i];
+          const drum = data.drums[i];
+
+          if (lead > 0) this._brassVoice(MIDI_TO_HZ(lead), t, dur, 0.24);
+          if (harm > 0) this._brassVoice(MIDI_TO_HZ(harm), t, dur * 0.8, 0.11);
+          if (bass > 0) this._bgmOsc(MIDI_TO_HZ(bass), 'triangle', t, dur * 1.0, 0.32);
+
+          if (drum === 1) {
+            this._bgmKick(t);
+          } else if (drum === 2) {
+            this._bgmHat(t);
+          } else if (drum === 3) {
+            this._bgmSnare(t);
+            this._bgmHat(t);
+          }
+
+          this._nextNoteTime += stepSec;
+          this.bgmStep++;
+        }
+      }, 45);
     }
 
     _brassVoice(freq, start, dur, vol) {
@@ -461,6 +469,7 @@
       g.gain.exponentialRampToValueAtTime(0.001, start + dur);
       osc.connect(g);
       g.connect(this.bgmGain);
+      osc.onended = () => { try { osc.disconnect(); g.disconnect(); } catch (_) {} };
       osc.start(start);
       osc.stop(start + dur + 0.01);
     }
@@ -475,6 +484,7 @@
       g.gain.exponentialRampToValueAtTime(0.001, start + 0.1);
       osc.connect(g);
       g.connect(this.bgmGain);
+      osc.onended = () => { try { osc.disconnect(); g.disconnect(); } catch (_) {} };
       osc.start(start);
       osc.stop(start + 0.11);
     }
@@ -495,6 +505,7 @@
       src.connect(filt);
       filt.connect(g);
       g.connect(this.bgmGain);
+      src.onended = () => { try { src.disconnect(); filt.disconnect(); g.disconnect(); } catch (_) {} };
       src.start(start);
     }
 

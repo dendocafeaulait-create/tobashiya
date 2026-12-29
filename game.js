@@ -120,7 +120,7 @@
       name: 'マルチミサイル9発',
       short: 'マルチ9発',
       icon: '💥',
-      color: '#38bdf8',
+      color: '#a855f7',
       instant: false,
       weapon: {
         name: 'マルチミサイル9発', shape: 'hq9', mode: 'salvo9', damage: 72, radius: 34, splash: 60,
@@ -624,17 +624,17 @@
     }
   }
 
-  // Spawn Mario-Kart-style parachute item crate
+  // Spawn Mario-Kart-style parachute item crate (up to 4 on field!)
   function spawnItemCrate(preferredX = null) {
-    if (state.crates.length >= 2) return;
+    if (state.crates.length >= 4) return;
     const x = preferredX !== null
       ? preferredX
-      : 280 + Math.random() * (WORLD_W - 560);
+      : 260 + Math.random() * (WORLD_W - 520);
     const key = ITEM_KEYS[Math.floor(Math.random() * ITEM_KEYS.length)];
     state.crates.push({
       x,
       y: -40,
-      vy: 62,
+      vy: 66,
       swayPhase: Math.random() * Math.PI * 2,
       hasChute: true,
       onGround: false,
@@ -716,8 +716,9 @@
     camBtn.textContent = 'ズーム';
     rollWind(true);
 
-    // Drop an initial crate right away so Mario-Kart item excitement starts turn 1!
-    spawnItemCrate(WORLD_W * 0.5 + (Math.random() - 0.5) * 260);
+    // Drop 2 initial crates right away on turn 1!
+    spawnItemCrate(WORLD_W * 0.34 + (Math.random() - 0.5) * 200);
+    spawnItemCrate(WORLD_W * 0.66 + (Math.random() - 0.5) * 200);
 
     // Build dynamic HUD player cards for 2/3/4 players
     hudPlayersEl.innerHTML = '';
@@ -782,9 +783,12 @@
     rollWind(false);
     if (settings.windMode !== 'none') audio.play('fx_wind_change');
 
-    // Drop crates periodically
-    if (state.turnCount % 2 === 0 && state.crates.length < 2) {
+    // Drop crates frequently (every turn up to 4 on field!)
+    if (state.crates.length < 4) {
       spawnItemCrate();
+      if (state.crates.length < 3 && Math.random() < 0.55) {
+        spawnItemCrate();
+      }
     }
 
     state.charging = false;
@@ -2250,51 +2254,51 @@
       ctx.moveTo(0, -14); ctx.lineTo(0, -44);
       ctx.stroke();
 
-      // Colorful parachute canopy
+      // Item-color-coded parachute canopy
       ctx.beginPath();
-      ctx.arc(0, -40, 30, Math.PI, 0);
+      ctx.arc(0, -40, 32, Math.PI, 0);
       ctx.closePath();
-      ctx.fillStyle = '#ff6b35';
+      ctx.fillStyle = item.color;
       ctx.fill();
       ctx.strokeStyle = '#fff';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.2;
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(0, -40, 30, Math.PI + 0.65, -0.65);
+      ctx.arc(0, -40, 32, Math.PI + 0.65, -0.65);
       ctx.lineTo(0, -40);
       ctx.closePath();
-      ctx.fillStyle = '#ffd166';
+      ctx.fillStyle = lighten(item.color, 46);
       ctx.fill();
     }
 
-    // Glowing aura
-    const g = ctx.createRadialGradient(0, 0, 4, 0, 0, 26);
-    g.addColorStop(0, `${item.color}88`);
+    // Glowing item-colored aura
+    const g = ctx.createRadialGradient(0, 0, 4, 0, 0, 32);
+    g.addColorStop(0, `${item.color}cc`);
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.arc(0, 0, 26, 0, Math.PI * 2);
+    ctx.arc(0, 0, 32, 0, Math.PI * 2);
     ctx.fill();
 
-    // Crate box
-    const boxGrad = ctx.createLinearGradient(-15, -15, 15, 15);
-    boxGrad.addColorStop(0, '#ffe066');
-    boxGrad.addColorStop(0.5, '#ff9f1c');
-    boxGrad.addColorStop(1, '#e76f51');
+    // Item-color-coded crate box (so every item is unmistakable from across the map!)
+    const boxGrad = ctx.createLinearGradient(-16, -16, 16, 16);
+    boxGrad.addColorStop(0, lighten(item.color, 42));
+    boxGrad.addColorStop(0.55, item.color);
+    boxGrad.addColorStop(1, darken(item.color, 48));
     ctx.fillStyle = boxGrad;
     ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 2.2;
-    roundRect(ctx, -15, -15, 30, 30, 7);
+    ctx.lineWidth = 2.4;
+    roundRect(ctx, -16, -16, 32, 32, 7);
     ctx.fill();
     ctx.stroke();
 
-    // '?' or icon
+    // Item icon always visible even while parachuting!
     ctx.fillStyle = '#fff';
     ctx.font = '900 18px -apple-system, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(c.onGround ? item.icon : '?', 0, 1);
+    ctx.fillText(item.icon, 0, 1);
 
     ctx.restore();
   }

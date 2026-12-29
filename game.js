@@ -812,6 +812,7 @@
     state.pendingMeteors = [];
     state.impactHold.active = false;
     state.lockOn.active = false;
+    state.hitStop = 0;
 
     if (active.isAI) {
       state.phase = 'ai_wait';
@@ -843,6 +844,7 @@
     state.pendingMeteors = [];
     state.impactHold.active = false;
     state.lockOn.active = false;
+    state.hitStop = 0;
     const alive = state.tanks.filter((t) => t.alive);
     const title = document.getElementById('result-title');
     const kicker = document.getElementById('result-kicker');
@@ -1059,18 +1061,24 @@
     audio.play(w.sfxExp || (isBig ? 'exp_big' : 'exp_medium'), w.sfxRate ? { rate: w.sfxRate, gain: w.sfxGain } : null);
     state.shake = Math.min(44, Math.max(state.shake, isMega ? 40 : isBig ? 28 : 19));
     state.screenFlash = isMega ? 0.62 : isBig ? 0.40 : 0.24;
-    state.hitStop = isMega ? 0.075 : isBig ? 0.048 : 0.025;
+    // Don't repeatedly stall with hitStop during rapid multi-missile impacts
+    const moreShotsFlying = state.projectiles.length > 1 || state.pendingShots.length > 0;
+    if (!moreShotsFlying && state.hitStop <= 0) {
+      state.hitStop = isMega ? 0.065 : isBig ? 0.04 : 0.02;
+    }
 
-    // Lock impact camera with intensity scaled by whether a tank was actually near the blast!
+    // Lock impact camera ONLY on the final projectile (never freeze camera on rock hit #1 of 9!)
     const nearTankHit = state.tanks.some((t) => t.alive && Math.hypot(t.x - x, (t.y - 14 * t.scale) - y) <= w.splash + 45 * t.scale);
-    state.impactHold = {
-      active: true,
-      timer: isMega ? 1.55 : nearTankHit ? 1.38 : 1.05,
-      x,
-      y,
-      radius: w.radius,
-      hitTank: nearTankHit
-    };
+    if (!moreShotsFlying) {
+      state.impactHold = {
+        active: true,
+        timer: isMega ? 1.45 : nearTankHit ? 1.32 : 0.95,
+        x,
+        y,
+        radius: w.radius,
+        hitTank: nearTankHit
+      };
+    }
 
     // 1. Additive fireball core
     state.particles.push({
@@ -1225,8 +1233,8 @@
         if (isCrit) {
           spawnRONumber(tank.x, tank.y - 78 * tank.scale, 'CRITICAL!!', 'label');
         }
-        // Pinpoint direct hit -> Smash-Bros Screen KO glass-crack slam!
-        if (factor > 0.89 && dmg >= 45) {
+        // Pinpoint direct hit -> Smash-Bros Screen KO glass-crack slam! (never on self-hit)
+        if (tank.id !== ownerId && factor > 0.89 && dmg >= 45) {
           triggerScreenKO(tank, dmg);
         }
 
@@ -1558,18 +1566,18 @@
     const active = state.tanks[state.turn];
     let camSpeed = 4.6;
 
-    if (state.impactHold.active) {
-      // Phase 3 (Impact & Release):
-      // Near/direct tank hit holds a crisp close-up; empty ground hit stays calm so real hits feel startling!
-      const holdZoom = state.impactHold.hitTank
-        ? Math.max(coverZoom * 2.15, Math.min(1.26, coverZoom * 2.42))
-        : Math.max(coverZoom * 1.45, Math.min(0.95, coverZoom * 1.62));
-      state.camTarget.x = Math.max(190, Math.min(WORLD_W - 190, state.impactHold.x));
-      state.camTarget.y = Math.max(150, Math.min(WORLD_H - 150, state.impactHold.y - 18));
-      state.camTarget.zoom = holdZoom;
-      camSpeed = state.impactHold.hitTank ? 6.2 : 4.2;
-    } else if (state.projectiles.length > 0 && state.camMode === 'follow') {
-      const p = state.projectiles[0];
+    // Prioritize following remaining flying projectiles over impactHold
+    // so if missile #1 of 9 hits a rock nearby, the camera chases the rest of the salvo!
+    if (state.projectiles.length > 0 && state.camMode === 'follow') {
+      const shooter = state.tanks[state.turn];
+      let p = state.projectiles[0];
+      if (state.projectiles.length > 1 && shooter) {
+        let bestDist = -1;
+        for (const cand of state.projectiles) {
+          const d = Math.hypot(cand.x - shooter.x, cand.y - shooter.y);
+          if (d > bestDist) { bestDist = d; p = cand; }
+        }
+      }
       // Phase 1 & 2 (Psychology: Looming Effect / Anticipation before impact!):
       // Check if a descending projectile is closing in on any tank (or terrain ahead)
       let loom = 0;
@@ -1596,6 +1604,16 @@
       state.camTarget.y = Math.max(150, Math.min(WORLD_H - 150, focusY));
       state.camTarget.zoom = baseFollowZoom + (peakLoomZoom - baseFollowZoom) * loom;
       camSpeed = 5.2 + loom * 3.8;
+    } else if (state.impactHold.active) {
+      // Phase 3 (Impact & Release):
+      // Near/direct tank hit holds a crisp close-up; empty ground hit stays calm so real hits feel startling!
+      const holdZoom = state.impactHold.hitTank
+        ? Math.max(coverZoom * 2.15, Math.min(1.26, coverZoom * 2.42))
+        : Math.max(coverZoom * 1.45, Math.min(0.95, coverZoom * 1.62));
+      state.camTarget.x = Math.max(190, Math.min(WORLD_W - 190, state.impactHold.x));
+      state.camTarget.y = Math.max(150, Math.min(WORLD_H - 150, state.impactHold.y - 18));
+      state.camTarget.zoom = holdZoom;
+      camSpeed = state.impactHold.hitTank ? 6.2 : 4.2;
     } else if (state.camMode === 'follow' && active && active.alive) {
       state.camTarget.x = Math.max(240, Math.min(WORLD_W - 240, active.x));
       state.camTarget.y = Math.max(180, Math.min(WORLD_H - 180, active.y - 40));

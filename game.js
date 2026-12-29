@@ -1746,7 +1746,13 @@
 
       if (state.charging) {
         if (performance.now() - state.chargeStart > 220) {
-          // Crisp, controllable sweep speed (56%/s instead of 95%/s) so releasing FIRE stops dead-on!
+          if (!state.chargeResetDone) {
+            // Every hold-charge starts cleanly from the left (18%) so you can always nail MAX on the first rise!
+            state.chargeValue = 18;
+            state.chargeDir = 1;
+            state.chargeResetDone = true;
+          }
+          // Crisp, controllable sweep speed (56%/s) so releasing FIRE stops dead-on!
           state.chargeValue += state.chargeDir * 56 * dt;
           if (state.chargeValue >= 100) {
             state.chargeValue = 100;
@@ -3397,6 +3403,7 @@
     const active = state.tanks[state.turn];
     if (!active || active.isAI || state.phase !== 'aim') return;
     state.charging = true;
+    state.chargeResetDone = false;
     state.chargeStart = performance.now();
     state.chargeValue = active.power;
     state.chargeDir = 1;

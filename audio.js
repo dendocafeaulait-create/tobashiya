@@ -225,12 +225,21 @@
         this.masterGain = this.ctx.createGain();
         this.bgmGain = this.ctx.createGain();
         this.sfxGain = this.ctx.createGain();
-        this.masterGain.gain.value = this.muted ? 0 : 0.95;
+        // Safety limiter/compressor prevents clipping & harsh buzzing on stacked explosions
+        this.compressor = this.ctx.createDynamicsCompressor();
+        this.compressor.threshold.value = -10;
+        this.compressor.knee.value = 18;
+        this.compressor.ratio.value = 6;
+        this.compressor.attack.value = 0.004;
+        this.compressor.release.value = 0.12;
+        this.masterGain.gain.value = this.muted ? 0 : 0.92;
         this.bgmGain.gain.value = this.bgmMuted ? 0 : this.bgmVolume;
         this.sfxGain.gain.value = this.sfxVolume;
         this.bgmGain.connect(this.masterGain);
         this.sfxGain.connect(this.masterGain);
-        this.masterGain.connect(this.ctx.destination);
+        this.masterGain.connect(this.compressor);
+        this.compressor.connect(this.ctx.destination);
+        this._lastPlayMap = new Map();
       }
 
       if (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted') {
@@ -344,20 +353,26 @@
       const data = ORIGINAL_BRASS_BGM;
       const stepMs = (60 / data.bpm / 2) * 1000;
       this.bgmStep = 0;
+      let lastTick = performance.now();
       this.bgmTimer = setInterval(() => {
-        if (!this.ctx || this.muted || this.bgmMuted || this.ctx.state !== 'running') return;
+        if (document.hidden || !this.ctx || this.muted || this.bgmMuted || this.ctx.state !== 'running') return;
+        const tNow = performance.now();
+        // Prevent iOS Safari background/throttled setInterval bursts ("ガガガガ")!
+        if (tNow - lastTick < stepMs * 0.72) return;
+        lastTick = tNow;
+
         const now = this.ctx.currentTime;
         const i = this.bgmStep % data.lead.length;
-        const dur = (stepMs / 1000) * 0.88;
+        const dur = (stepMs / 1000) * 0.85;
 
         const lead = data.lead[i];
         const harm = data.harm[i];
         const bass = data.bass[i];
         const drum = data.drums[i];
 
-        if (lead > 0) this._brassVoice(MIDI_TO_HZ(lead), now, dur, 0.28);
-        if (harm > 0) this._brassVoice(MIDI_TO_HZ(harm), now, dur * 0.82, 0.14);
-        if (bass > 0) this._bgmOsc(MIDI_TO_HZ(bass), 'triangle', now, dur * 1.05, 0.36);
+        if (lead > 0) this._brassVoice(MIDI_TO_HZ(lead), now, dur, 0.24);
+        if (harm > 0) this._brassVoice(MIDI_TO_HZ(harm), now, dur * 0.8, 0.11);
+        if (bass > 0) this._bgmOsc(MIDI_TO_HZ(bass), 'triangle', now, dur * 1.0, 0.32);
 
         if (drum === 1) {
           this._bgmKick(now);
@@ -372,7 +387,7 @@
     }
 
     _brassVoice(freq, start, dur, vol) {
-      // Warm detuned dual-oscillator arcade synth brass through dynamic lowpass filter
+      // Cleanly disconnect nodes on end to prevent iOS Safari audio-thread leak/buzz!
       const osc1 = this.ctx.createOscillator();
       const osc2 = this.ctx.createOscillator();
       const filt = this.ctx.createBiquadFilter();
@@ -380,9 +395,9 @@
       osc1.type = 'sawtooth';
       osc2.type = 'square';
       osc1.frequency.setValueAtTime(freq, start);
-      osc2.frequency.setValueAtTime(freq * 1.004, start); // slight bright brass detune
+      osc2.frequency.setValueAtTime(freq * 1.003, start);
       filt.type = 'lowpass';
-      filt.frequency.setValueAtTime(freq * 4.5, start);
+      filt.frequency.setValueAtTime(Math.min(5000, freq * 4.2), start);
       filt.frequency.exponentialRampToValueAtTime(Math.max(400, freq * 1.6), start + dur);
       g.gain.setValueAtTime(0.001, start);
       g.gain.linearRampToValueAtTime(vol, start + 0.015);
@@ -391,6 +406,9 @@
       osc2.connect(filt);
       filt.connect(g);
       g.connect(this.bgmGain);
+      osc1.onended = () => {
+        try { osc1.disconnect(); osc2.disconnect(); filt.disconnect(); g.disconnect(); } catch (_) {}
+      };
       osc1.start(start);
       osc2.start(start);
       osc1.stop(start + dur + 0.02);
@@ -408,11 +426,12 @@
       filt.type = 'bandpass';
       filt.frequency.value = 1800;
       const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.2, start);
+      g.gain.setValueAtTime(0.18, start);
       g.gain.exponentialRampToValueAtTime(0.001, start + 0.09);
       src.connect(filt);
       filt.connect(g);
       g.connect(this.bgmGain);
+      src.onended = () => { try { src.disconnect(); filt.disconnect(); g.disconnect(); } catch (_) {} };
       src.start(start);
     }
 
@@ -485,6 +504,13 @@
       const s = SFX_MAP.get(id);
       if (!s) return;
 
+      // Throttle identical rapid-fire SFX triggers (55ms) to prevent machine-gun buzzing!
+      if (!this._lastPlayMap) this._lastPlayMap = new Map();
+      const nowMs = performance.now();
+      const prevMs = this._lastPlayMap.get(id) || 0;
+      if (nowMs - prevMs < 55) return;
+      this._lastPlayMap.set(id, nowMs);
+
       // Play real MP3 sample if loaded from ./sounds/<id>.mp3
       const realBuf = this.sampleBuffers.get(id);
       if (realBuf) {
@@ -495,6 +521,7 @@
         g.gain.value = opts && opts.gain ? opts.gain : 0.95;
         src.connect(g);
         g.connect(this.sfxGain);
+        src.onended = () => { try { src.disconnect(); g.disconnect(); } catch (_) {} };
         src.start(0);
         return;
       }

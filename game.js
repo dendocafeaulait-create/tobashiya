@@ -2654,23 +2654,23 @@
     if (!tank || !tank.alive || tank.isAI || state.phase !== 'aim') return;
     const tip = getBarrelTip(tank);
     const w = getSelectedWeapon(tank);
-    // Ultra-gentle max-power sightline (minimal curve drop) so aiming direction is crystal clear!
+    // Exact real physics curve at MAX power (100% honest gravity & wind, no fake straightening!)
     const speed = MAX_POWER_SPEED * w.speedMult;
 
     let x = tip.x;
     let y = tip.y;
     let vx = tip.dirX * speed;
     let vy = tip.dirY * speed;
-    const dt = 0.032;
+    const dt = 0.036;
     const isPinch = tank.hp < tank.maxHp / 3;
-    const maxSteps = isPinch ? 36 : 24; // 1.5x longer when HP < 1/3!
+    const maxSteps = isPinch ? 66 : 44; // 1.5x longer when HP < 1/3!
     // Compensate dot size for zoomed-out overview camera so it stays thick & crisp on iPhone!
     const zoomBoost = Math.max(1.0, Math.min(3.4, 0.78 / Math.max(0.14, state.cam.zoom)));
 
     ctx.save();
     for (let i = 0; i < maxSteps; i++) {
-      vx += state.wind * WIND_ACCEL * w.windMult * 0.35 * dt;
-      vy += GRAVITY * 0.22 * dt;
+      vx += state.wind * WIND_ACCEL * w.windMult * dt;
+      vy += GRAVITY * dt;
       x += vx * dt;
       y += vy * dt;
 
